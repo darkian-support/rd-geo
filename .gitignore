@@ -66,3 +66,29 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Geographic source data and generated GIS products (never commit large datasets)
+/data/raw/
+/data/derived/
+/artifacts/
+/cache/
+/.qgis/
+/*.gpkg
+/*.gpkg-shm
+/*.gpkg-wal
+/*.tif
+/*.tiff
+/*.vrt
+/*.mbtiles
+/*.pmtiles
+/*.pbf
+/*.osm
+/*.zip
+/*.7z
+/*.tar
+/*.tar.gz
+/*.tgz
+*.aux.xml
+*.ovr
+*.qmd
+*.qgz~
