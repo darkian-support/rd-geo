@@ -1,0 +1,236 @@
+{
+ "schema_version": "1.0.0",
+ "bundle_id": "rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a",
+ "bundle_id_algorithm": "sha256(canonical JSON {schema_version, product, doi, files:[{name,size_bytes,sha256}]}) hex, first 32 chars, prefix 'rd-landcover-'",
+ "created_at_utc": "2026-12-31T18:40:58.971179+00:00",
+ "artifact": {
+  "name": "red-dust-landcover-source-bundle",
+  "retention_days": 90,
+  "note": "separate from red-dust-source-bundle (BGS/OSM) and from derived map products; 90-day GitHub retention is not permanent archival storage"
+ },
+ "product": {
+  "name": "ESA WorldCover 10 m 2021 v200",
+  "publisher": "European Space Agency (ESA WorldCover consortium)",
+  "version": "v200",
+  "reference_year": 2021,
+  "reference_period": "2021-01-01 to 2021-12-31 (tile metadata time_start/time_end)",
+  "doi": "10.5281/zenodo.7254221",
+  "zenodo_record_url": "https://zenodo.org/records/7254221",
+  "licence": "CC BY 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "\u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+  "citation": "Zanaga, D., et al., 2022. ESA WorldCover 10 m 2021 v200. doi:10.5281/zenodo.7254221",
+  "native_crs": "EPSG:4326",
+  "native_resolution_degrees": 8.333333333333333e-05,
+  "native_resolution_note": "~10 m at equator (PUM V2.0 section 3.4.1); about 9.3 m (lat) x 8.8 m (lon) at AOI latitude",
+  "data_type": "uint8 (Byte, palette COG)",
+  "nodata": 0,
+  "tile_grid": "3x3 degree ll_tile cells, 36000x36000 px per tile",
+  "legend": [
+   {
+    "code": 10,
+    "name": "Tree cover",
+    "rgb": [
+     0,
+     100,
+     0
+    ]
+   },
+   {
+    "code": 20,
+    "name": "Shrubland",
+    "rgb": [
+     255,
+     187,
+     34
+    ]
+   },
+   {
+    "code": 30,
+    "name": "Grassland",
+    "rgb": [
+     255,
+     255,
+     76
+    ]
+   },
+   {
+    "code": 40,
+    "name": "Cropland",
+    "rgb": [
+     240,
+     150,
+     255
+    ]
+   },
+   {
+    "code": 50,
+    "name": "Built-up",
+    "rgb": [
+     250,
+     0,
+     0
+    ]
+   },
+   {
+    "code": 60,
+    "name": "Bare / sparse vegetation",
+    "rgb": [
+     180,
+     180,
+     180
+    ]
+   },
+   {
+    "code": 70,
+    "name": "Snow and ice",
+    "rgb": [
+     240,
+     240,
+     240
+    ]
+   },
+   {
+    "code": 80,
+    "name": "Permanent water bodies",
+    "rgb": [
+     0,
+     100,
+     200
+    ]
+   },
+   {
+    "code": 90,
+    "name": "Herbaceous wetland",
+    "rgb": [
+     0,
+     150,
+     160
+    ]
+   },
+   {
+    "code": 95,
+    "name": "Mangroves",
+    "rgb": [
+     0,
+     207,
+     117
+    ]
+   },
+   {
+    "code": 100,
+    "name": "Moss and lichen",
+    "rgb": [
+     250,
+     230,
+     160
+    ]
+   }
+  ],
+  "tiles": [
+   {
+    "tile": "S18E030",
+    "path": "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+    "size_bytes": 167873915,
+    "sha256": "904b6e514589b0f71f5e568277d461180eb14f1524780fa09b70067fa7cef4bb"
+   },
+   {
+    "tile": "S21E030",
+    "path": "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+    "size_bytes": 185331883,
+    "sha256": "90e57700f99c3edbc87302866aa1fb6ab4c755f39fc95d8e13373352e2c9f5c9"
+   }
+  ],
+  "known_limitations": [
+   "Reference year 2021: earlier than the 2025 Sentinel-2 imagery and 2026 OSM snapshot; class at a pixel may since have changed (temporal mismatch).",
+   "Global 10 m classification: known confusion e.g. agriculture vs herbaceous wetland, cloud artefacts and hard orbit/block borders (PUM V2.0 section 4).",
+   "Snow/ice (70) and mangroves (95) classes are not expected in inland Harare; moss/lichen (100) unlikely - absence is observed, not assumed.",
+   "Product constrained to Sentinel-2-observed land in 2021; NoData (0) is explicit and measured separately from footprint coverage."
+  ],
+  "selection_rationale": "Selected over Dynamic World (canonical access needs authenticated Google Earth Engine; per-scene product), Copernicus CGLS land cover (no verified unauthenticated headless tile access in this run; nominal 100 m LC100 class) and Zimbabwe Geoportal (403/Cloudflare headless, UNVERIFIED): WorldCover 2021 v200 is CC BY 4.0 (PUM V2.0 s.5.1, Zenodo 7254221, embedded tile metadata), native ~10 m, complete for the AOI via two publisher 3x3-degree tiles on unauthenticated S3. See docs/reports/LANDCOVER_REPORT.md."
+ },
+ "required_source_ids": [
+  "esa-worldcover-10m-2021-v200"
+ ],
+ "sources": [
+  {
+   "source_id": "esa-worldcover-10m-2021-v200",
+   "title": "ESA WorldCover 10 m 2021 v200",
+   "publisher": "European Space Agency (ESA WorldCover consortium)",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attributions": [
+    "\u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+    "Zanaga, D., et al., 2022. ESA WorldCover 10 m 2021 v200. doi:10.5281/zenodo.7254221"
+   ],
+   "pinned_version": {
+    "reference_year": 2021,
+    "version": "v200",
+    "doi": "10.5281/zenodo.7254221",
+    "zenodo_record_id": 7254221,
+    "publication_date": "2022-10-28"
+   },
+   "verification": "embedded tile metadata cross-checked (licence/copyright/legend/nodata/grid); sizes vs HTTP Content-Length; SHA-256 computed locally. No publisher checksum is published for individual S3 tiles (only Zenodo macrotiles); S3 ETags are multipart and are recorded as HTTP metadata, not checksums."
+  }
+ ],
+ "files": [
+  {
+   "source_id": "esa-worldcover-10m-2021-v200",
+   "path": "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+   "kind": "source",
+   "size_bytes": 167873915,
+   "sha256": "904b6e514589b0f71f5e568277d461180eb14f1524780fa09b70067fa7cef4bb",
+   "required": true,
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+   "retrieved_at_utc": "2026-12-31T18:40:51.707209+00:00",
+   "http_etag": "\"2bee4fdd352deff151c8d7f1af5fbaab-21\"",
+   "http_last_modified": "Wed, 26 Oct 2022 12:48:11 GMT",
+   "tile": "S18E030"
+  },
+  {
+   "source_id": "esa-worldcover-10m-2021-v200",
+   "path": "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+   "kind": "source",
+   "size_bytes": 185331883,
+   "sha256": "90e57700f99c3edbc87302866aa1fb6ab4c755f39fc95d8e13373352e2c9f5c9",
+   "required": true,
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+   "retrieved_at_utc": "2026-12-31T18:40:52.475982+00:00",
+   "http_etag": "\"dda6276cf791202bc7924c266495aa39-23\"",
+   "http_last_modified": "Wed, 26 Oct 2022 12:43:17 GMT",
+   "tile": "S21E030"
+  },
+  {
+   "source_id": "esa-worldcover-10m-2021-v200",
+   "path": "data/raw/landcover/WorldCover_PUM_V2.0.pdf",
+   "kind": "metadata",
+   "size_bytes": 4102952,
+   "sha256": "4301a3d95260d88bd4315f43ccf2a12ef74ad391109b9f36e22b6e51d8490107",
+   "required": true,
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf",
+   "retrieved_at_utc": "2026-12-31T18:40:53.277258+00:00",
+   "http_etag": "\"71ca55602b949188917b77c6eab00cb7\"",
+   "http_last_modified": "Fri, 28 Oct 2022 11:14:54 GMT"
+  },
+  {
+   "source_id": "esa-worldcover-10m-2021-v200",
+   "path": "data/raw/landcover/esa_worldcover_grid.geojson",
+   "kind": "metadata",
+   "size_bytes": 543674,
+   "sha256": "eeb5074bf182c411b3872b2494f6514401ecd9ba8ba0c353fe282f1e2b822f5b",
+   "required": true,
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/esa_worldcover_grid.geojson",
+   "retrieved_at_utc": "2026-12-31T18:40:53.742653+00:00",
+   "http_etag": "\"ff83a264e6364861d4e71681b868f886\"",
+   "http_last_modified": "Mon, 06 Mar 2023 13:18:28 GMT"
+  }
+ ],
+ "consumed_existing_bundles_note": "Processing runs using this bundle must also record the BGS/OSM source bundle consumption (source_bundle_run_id 53010516666 for Ticket 003) from data/source_bundle_consumption.json.",
+ "notes": [
+  "Original downloaded bytes preserved unchanged; derived rasters are not part of this bundle.",
+  "Verify with: python3 scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json",
+  "Process without re-downloading: python3 scripts/build_landcover.py"
+ ]
+}

@@ -1,0 +1,89 @@
+{
+ "schema_version": "1.0.0",
+ "product": "ESA WorldCover 10 m 2021 v200",
+ "doi": "10.5281/zenodo.7254221",
+ "acquired_at_utc": "2026-12-31T18:40:53.743957+00:00",
+ "files": [
+  {
+   "name": "ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+   "path": "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+   "tile": "S18E030",
+   "retrieved_at_utc": "2026-12-31T18:40:51.707209+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 167873915,
+    "last_modified": "Wed, 26 Oct 2022 12:48:11 GMT",
+    "etag": "\"2bee4fdd352deff151c8d7f1af5fbaab-21\"",
+    "date": "Thu, 31 Dec 2026 18:40:52 GMT",
+    "accept_ranges": "bytes"
+   },
+   "size_bytes": 167873915,
+   "sha256": "904b6e514589b0f71f5e568277d461180eb14f1524780fa09b70067fa7cef4bb",
+   "md5_local": "cf781b7315de619327586d90c0cda827",
+   "publisher_checksum": null,
+   "publisher_checksum_note": "none published for individual S3 tiles; ETag is multipart and is NOT a checksum"
+  },
+  {
+   "name": "ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+   "path": "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+   "tile": "S21E030",
+   "retrieved_at_utc": "2026-12-31T18:40:52.475982+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 185331883,
+    "last_modified": "Wed, 26 Oct 2022 12:43:17 GMT",
+    "etag": "\"dda6276cf791202bc7924c266495aa39-23\"",
+    "date": "Thu, 31 Dec 2026 18:40:53 GMT",
+    "accept_ranges": "bytes"
+   },
+   "size_bytes": 185331883,
+   "sha256": "90e57700f99c3edbc87302866aa1fb6ab4c755f39fc95d8e13373352e2c9f5c9",
+   "md5_local": "78196611eb3d4aa72779c7299e9c237c",
+   "publisher_checksum": null,
+   "publisher_checksum_note": "none published for individual S3 tiles; ETag is multipart and is NOT a checksum"
+  },
+  {
+   "name": "WorldCover_PUM_V2.0.pdf",
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/docs/WorldCover_PUM_V2.0.pdf",
+   "path": "data/raw/landcover/WorldCover_PUM_V2.0.pdf",
+   "tile": null,
+   "retrieved_at_utc": "2026-12-31T18:40:53.277258+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 4102952,
+    "last_modified": "Fri, 28 Oct 2022 11:14:54 GMT",
+    "etag": "\"71ca55602b949188917b77c6eab00cb7\"",
+    "date": "Thu, 31 Dec 2026 18:40:54 GMT",
+    "accept_ranges": "bytes"
+   },
+   "size_bytes": 4102952,
+   "sha256": "4301a3d95260d88bd4315f43ccf2a12ef74ad391109b9f36e22b6e51d8490107",
+   "md5_local": "71ca55602b949188917b77c6eab00cb7",
+   "publisher_checksum": null,
+   "publisher_checksum_note": "none published for individual S3 tiles; ETag is multipart and is NOT a checksum"
+  },
+  {
+   "name": "esa_worldcover_grid.geojson",
+   "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/esa_worldcover_grid.geojson",
+   "path": "data/raw/landcover/esa_worldcover_grid.geojson",
+   "tile": null,
+   "retrieved_at_utc": "2026-12-31T18:40:53.742653+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 543674,
+    "last_modified": "Mon, 06 Mar 2023 13:18:28 GMT",
+    "etag": "\"ff83a264e6364861d4e71681b868f886\"",
+    "date": "Thu, 31 Dec 2026 18:40:54 GMT",
+    "accept_ranges": "bytes"
+   },
+   "size_bytes": 543674,
+   "sha256": "eeb5074bf182c411b3872b2494f6514401ecd9ba8ba0c353fe282f1e2b822f5b",
+   "md5_local": "ff83a264e6364861d4e71681b868f886",
+   "publisher_checksum": null,
+   "publisher_checksum_note": "none published for individual S3 tiles; ETag is multipart and is NOT a checksum"
+  }
+ ],
+ "selection_note": "Tiles selected by intersecting the publisher tile grid (esa_worldcover_grid.geojson, ll_tile 3x3 degree cells) with data/aoi_project_v1.geojson bounds."
+}

@@ -70,6 +70,10 @@ Testing/
 # Geographic source data and generated GIS products (never commit large datasets)
 /data/raw/
 /data/derived/
+/data/source-bundle-download/
+/data/landcover-bundle-download/
+/data/source_bundle_consumption.json
+/data/landcover_bundle_consumption.json
 /artifacts/
 /cache/
 /.qgis/
