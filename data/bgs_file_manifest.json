@@ -1,0 +1,282 @@
+[
+ {
+  "name": "zimbabwe_open_gis_data/",
+  "method": 0,
+  "crc32": "00000000",
+  "csize": 0,
+  "usize": 0,
+  "lhofs": 0,
+  "mdate": 23383,
+  "mtime": 25450
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Digital Elevation Model/",
+  "method": 0,
+  "crc32": "00000000",
+  "csize": 0,
+  "usize": 0,
+  "lhofs": 85,
+  "mdate": 23382,
+  "mtime": 29180
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Digital Elevation Model/Zimbabwe_SRTM.tif",
+  "method": 8,
+  "crc32": "600a8d7b",
+  "csize": 1321906354,
+  "usize": 4516017812,
+  "lhofs": 194,
+  "mdate": 23382,
+  "mtime": 28887
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Digital Elevation Model/Zimbabwe_SRTM.tif.aux.xml",
+  "method": 8,
+  "crc32": "45c8db52",
+  "csize": 193,
+  "usize": 412,
+  "lhofs": 1321906702,
+  "mdate": 23382,
+  "mtime": 29158
+ },
+ {
+  "name": "zimbabwe_open_gis_data/OpenStreetMap/",
+  "method": 0,
+  "crc32": "00000000",
+  "csize": 0,
+  "usize": 0,
+  "lhofs": 1321907045,
+  "mdate": 23380,
+  "mtime": 24709
+ },
+ {
+  "name": "zimbabwe_open_gis_data/OpenStreetMap/osm_tiles_style.json",
+  "method": 8,
+  "crc32": "e1839aa4",
+  "csize": 7538,
+  "usize": 133570,
+  "lhofs": 1321907144,
+  "mdate": 23366,
+  "mtime": 27019
+ },
+ {
+  "name": "zimbabwe_open_gis_data/OpenStreetMap/Zimbabwe_OSM.gpkg",
+  "method": 8,
+  "crc32": "1fb63cbc",
+  "csize": 590997164,
+  "usize": 1383395328,
+  "lhofs": 1321914817,
+  "mdate": 23368,
+  "mtime": 23316
+ },
+ {
+  "name": "zimbabwe_open_gis_data/OpenStreetMap/Zimbabwe_OSM_tiles.mbtiles",
+  "method": 8,
+  "crc32": "5018cbd8",
+  "csize": 151967956,
+  "usize": 183836672,
+  "lhofs": 1912912113,
+  "mdate": 23366,
+  "mtime": 21166
+ },
+ {
+  "name": "zimbabwe_open_gis_data/README.md",
+  "method": 8,
+  "crc32": "be7b98b5",
+  "csize": 1786,
+  "usize": 3911,
+  "lhofs": 2064880210,
+  "mdate": 23382,
+  "mtime": 29220
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/",
+  "method": 0,
+  "crc32": "00000000",
+  "csize": 0,
+  "usize": 0,
+  "lhofs": 2064882106,
+  "mdate": 23383,
+  "mtime": 25262
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Harare_10m_Bands_2_3_4_8.aux.xml",
+  "method": 8,
+  "crc32": "b3cfe746",
+  "csize": 2119,
+  "usize": 7324,
+  "lhofs": 2064882209,
+  "mdate": 23368,
+  "mtime": 35195
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Harare_10m_Bands_2_3_4_8.tif",
+  "method": 8,
+  "crc32": "02586241",
+  "csize": 226147187,
+  "usize": 241458546,
+  "lhofs": 2064884479,
+  "mdate": 23368,
+  "mtime": 35183
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Harare_10m_Bands_2_3_4_8.tif.aux.xml",
+  "method": 8,
+  "crc32": "efe9748c",
+  "csize": 10923,
+  "usize": 81476,
+  "lhofs": 2291031813,
+  "mdate": 23383,
+  "mtime": 25262
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Harare_10m_Bands_2_3_4_8.tif.ovr",
+  "method": 8,
+  "crc32": "7ea72dbc",
+  "csize": 61379391,
+  "usize": 61327575,
+  "lhofs": 2291042891,
+  "mdate": 23368,
+  "mtime": 35183
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/README.txt",
+  "method": 8,
+  "crc32": "f9948121",
+  "csize": 2002,
+  "usize": 5141,
+  "lhofs": 2352422433,
+  "mdate": 23369,
+  "mtime": 27596
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.hdr",
+  "method": 8,
+  "crc32": "72ceb778",
+  "csize": 573,
+  "usize": 1027,
+  "lhofs": 2352424564,
+  "mdate": 23369,
+  "mtime": 27181
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.img",
+  "method": 8,
+  "crc32": "3994ebe3",
+  "csize": 3236231377,
+  "usize": 4949901900,
+  "lhofs": 2352425299,
+  "mdate": 23369,
+  "mtime": 27013
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.img.aux.xml",
+  "method": 8,
+  "crc32": "93b509af",
+  "csize": 14076,
+  "usize": 88583,
+  "lhofs": 5588656850,
+  "mdate": 23369,
+  "mtime": 27777
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.img.ovr",
+  "method": 8,
+  "crc32": "c4998cd7",
+  "csize": 1048504642,
+  "usize": 1048063689,
+  "lhofs": 5588671096,
+  "mdate": 23369,
+  "mtime": 27233
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Sentinel2_Harare_10m_Colour_Infrared.qlr",
+  "method": 8,
+  "crc32": "adec70c7",
+  "csize": 3326,
+  "usize": 14843,
+  "lhofs": 6637175904,
+  "mdate": 23383,
+  "mtime": 25379
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Sentinel2_Harare_10m_Natural_Colour.qlr",
+  "method": 8,
+  "crc32": "0033cf97",
+  "csize": 3322,
+  "usize": 14817,
+  "lhofs": 6637179371,
+  "mdate": 23383,
+  "mtime": 25393
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Sentinel2_Zimbabwe_50m_Agriculture.qlr",
+  "method": 8,
+  "crc32": "fd2bd7be",
+  "csize": 3335,
+  "usize": 15095,
+  "lhofs": 6637182833,
+  "mdate": 23383,
+  "mtime": 25402
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Sentinel2_Zimbabwe_50m_Colour_Infrared.qlr",
+  "method": 8,
+  "crc32": "6983a48a",
+  "csize": 3345,
+  "usize": 15125,
+  "lhofs": 6637186307,
+  "mdate": 23383,
+  "mtime": 25414
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Sentinel2_Zimbabwe_50m_Geology.qlr",
+  "method": 8,
+  "crc32": "0c744a8e",
+  "csize": 3333,
+  "usize": 15101,
+  "lhofs": 6637189795,
+  "mdate": 23383,
+  "mtime": 25422
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Sentinel2_Zimbabwe_50m_Natural_Colour.qlr",
+  "method": 8,
+  "crc32": "d50bec59",
+  "csize": 3335,
+  "usize": 15125,
+  "lhofs": 6637193263,
+  "mdate": 23383,
+  "mtime": 25429
+ },
+ {
+  "name": "zimbabwe_open_gis_data/Sentinel2_Zimbabwe_50m_SWIR.qlr",
+  "method": 8,
+  "crc32": "1fed2b33",
+  "csize": 3342,
+  "usize": 15105,
+  "lhofs": 6637196740,
+  "mdate": 23383,
+  "mtime": 25434
+ },
+ {
+  "name": "zimbabwe_open_gis_data/styled_osm_shortbread_tiles.qlr",
+  "method": 8,
+  "crc32": "38ba2b25",
+  "csize": 384093,
+  "usize": 2242427,
+  "lhofs": 6637200214,
+  "mdate": 23383,
+  "mtime": 25448
+ },
+ {
+  "name": "zimbabwe_open_gis_data/zimababwe_open_data.qgz",
+  "method": 8,
+  "crc32": "02e10358",
+  "csize": 546927,
+  "usize": 561066,
+  "lhofs": 6637584439,
+  "mdate": 23383,
+  "mtime": 25450
+ }
+]

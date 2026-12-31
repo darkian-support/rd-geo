@@ -105,11 +105,12 @@ def main():
         for fn in ("canon_source_id", "src_snapshot"):
             if lyr.GetLayerDefn().GetFieldIndex(fn) < 0:
                 lyr.CreateField(ogr.FieldDefn(fn, ogr.OFTString))
-        lyr.ResetReading()
-        for f in lyr:
-            f.SetField("canon_source_id", f"osm:{layer}")
-            f.SetField("src_snapshot", SNAPSHOT_ID)
-            lyr.SetFeature(f)
+        # OGR OSM polygon layers store way IDs in osm_way_id (osm_id null there);
+        # back-fill osm_id from osm_way_id so every feature carries an OSM reference
+        # (relations keep their osm_id; osm_way_id remains populated for ways).
+        if lyr.GetLayerDefn().GetFieldIndex("osm_way_id") >= 0 and lyr.GetLayerDefn().GetFieldIndex("osm_id") >= 0:
+            ds.ExecuteSQL(f"UPDATE {layer} SET osm_id=osm_way_id WHERE osm_id IS NULL AND osm_way_id IS NOT NULL")
+        ds.ExecuteSQL(f"UPDATE {layer} SET canon_source_id='osm:{layer}', src_snapshot='{SNAPSHOT_ID}'")
         ds = None
         print(f"{layer}: done")
     # copy AOI layer into canonical package

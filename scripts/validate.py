@@ -25,21 +25,26 @@ def layer_stats(gpkg):
         defn = lyr.GetLayerDefn()
         srs = lyr.GetSpatialRef()
         fields = [defn.GetFieldDefn(j).GetName() for j in range(defn.GetFieldCount())]
-        total = invalid = no_geom = 0; ids = set(); dup = 0; src_ok = 0
-        has_osm_id = "osm_id" in fields; has_src = "canon_source_id" in [f.lower() for f in fields]
-        touches = 0
+        total = invalid = no_geom = 0; ids = set(); dup = 0; src_ok = 0; missing_ref = 0
+        has_osm_id = "osm_id" in fields; has_way_id = "osm_way_id" in fields
+        has_src = "canon_source_id" in [f.lower() for f in fields]
         lyr.ResetReading()
         for f in lyr:
             total += 1
             g = f.GetGeometryRef()
             if g is None: no_geom += 1; continue
             if not g.IsValid(): invalid += 1
-            if has_osm_id:
-                oid = f.GetField("osm_id")
-                if oid in ids: dup += 1
-                ids.add(oid)
+            # OGR OSM driver: way polygons carry the way id in osm_way_id (osm_id null);
+            # relations carry it in osm_id. Count duplicates on whichever is present.
+            oid = None
+            if has_way_id: oid = f.GetField("osm_way_id")
+            if not oid and has_osm_id: oid = f.GetField("osm_id")
+            if not oid: missing_ref += 1
+            elif oid in ids: dup += 1
+            else: ids.add(oid)
             if has_src and f.GetField("canon_source_id"): src_ok += 1
         out[name] = {"feature_count": total, "invalid_geometries": invalid, "missing_geometry": no_geom,
+                     "missing_osm_reference": missing_ref,
                      "duplicate_osm_ids": dup, "has_crs": srs is not None,
                      "crs_name": srs.GetName() if srs else None,
                      "fields": fields, "features_with_source_id": src_ok}
@@ -51,7 +56,7 @@ def layer_stats(gpkg):
 
 def settlement_checks(aoi_gpkg):
     ds = ogr.Open(aoi_gpkg); lyr = ds.GetLayerByName("aoi_project_v1")
-    lyr.ResetReading(); aoi = lyr.GetNextFeature().GetGeometryRef().Clone(); aoi_srs = lyr.GetSpatialRef()
+    lyr.ResetReading(); _f = lyr.GetNextFeature(); aoi = _f.GetGeometryRef().Clone(); aoi_srs = lyr.GetSpatialRef()
     info = json.load(open(AOI_INFO))
     results = {}
     for nm in REQUIRED_SETTLEMENTS:
@@ -75,7 +80,7 @@ def raster_aoi_coverage():
     info = json.load(open(rinfo_path))
     # deterministic 500 m grid sample of AOI points in metric CRS
     ds = ogr.Open(os.path.join(DER, "aoi.gpkg")); lyr = ds.GetLayerByName("aoi_project_v1")
-    lyr.ResetReading(); aoi = lyr.GetNextFeature().GetGeometryRef().Clone(); ds = None
+    lyr.ResetReading(); _f = lyr.GetNextFeature(); aoi = _f.GetGeometryRef().Clone(); ds = None
     minx, maxx, miny, maxy = aoi.GetEnvelope()
     pts = []
     y = miny
@@ -90,11 +95,15 @@ def raster_aoi_coverage():
     for key, ri in info.get("outputs", {}).items():
         path = os.path.join(ROOT, ri["path"])
         d = gdal.Open(path)
-        gt = d.GetGeoTransform(); inv = gdal.InvGeoTransform(gt)
+        gt = d.GetGeoTransform()
+        # solve [gt1 gt2; gt4 gt5] * (col,row) = (x-gt0, y-gt3)
+        det = gt[1] * gt[5] - gt[2] * gt[4]
         b = d.GetRasterBand(1); nd = b.GetNoDataValue()
         valid = 0
         for x, y in pts:
-            col, row = int(inv[0] * x + inv[1] * y + inv[2]), int(inv[3] * x + inv[4] * y + inv[5])
+            dx, dy = x - gt[0], y - gt[3]
+            col = int((gt[5] * dx - gt[2] * dy) / det)
+            row = int((-gt[4] * dx + gt[1] * dy) / det)
             if 0 <= col < d.RasterXSize and 0 <= row < d.RasterYSize:
                 v = b.ReadAsArray(col, row, 1, 1)[0, 0]
                 if nd is None or v != nd: valid += 1
@@ -154,6 +163,7 @@ def main():
         "roads_oneway_preservation_sample": road_oneway,
         "warnings": warnings, "errors": errors,
     }
+    report["warnings"] = list(dict.fromkeys(report["warnings"]))
     json.dump(report, open(os.path.join(DER, "validation.json"), "w"), indent=1)
     # markdown
     lines = ["# Validation Report", "",
@@ -174,13 +184,13 @@ def main():
     for k, r in report["rasters"].items():
         lines.append(f"| {k} | {r['size_px']} | {r['pixel_size_m']} | {r['valid_fraction_of_aoi_samples_band1']:.3f} |")
     lines += ["", "## Roads oneway preservation (sample)", "", f"`{road_oneway}`", "",
-              "## Warnings", ""] + ([f"- {w}" for w in warnings] or ["- none"])
+              "## Warnings", ""] + ([f"- {w}" for w in report["warnings"]] or ["- none"])
     lines += ["", "## Errors", ""] + ([f"- {e}" for e in errors] or ["- none"])
     rdir = os.path.join(ROOT, "docs/reports"); os.makedirs(rdir, exist_ok=True)
     open(os.path.join(rdir, "VALIDATION_REPORT.md"), "w").write("\n".join(lines) + "\n")
-    print(f"errors={len(errors)} warnings={len(warnings)}")
+    print(f"errors={len(errors)} warnings={len(report['warnings'])}")
     for e in errors: print("ERROR:", e)
-    for w in warnings: print("WARN:", w)
+    for w in report["warnings"]: print("WARN:", w)
     sys.exit(1 if errors else 0)
 
 

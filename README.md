@@ -73,4 +73,13 @@ Do not assume that a dataset is commercially reusable merely because it is publi
 
 ## Status
 
-Project initialized. No geographic dataset has yet been acquired or validated in this repository.
+Ticket 001 executed 2026-12-31: project AOI v1 (2780.49 km²) built from OSM admin polygons + settlement/corridor buffers; canonical vectors from the pinned Geofabrik snapshot `zimbabwe-261230.osm.pbf` (MD5-verified, ODbL); SRTM elevation/hillshade (100 % AOI) and Sentinel-2 Harare 10 m imagery (77.1 % AOI — tile-footprint gaps documented) from BGS Zenodo 17425387 (range-extracted, CRC-verified); QGIS project `qgis/greater_harare.qgs` with 4 map exports; automated validation 0 errors / 2 coverage warnings. Zimbabwe Geoportal remained UNVERIFIED (Cloudflare challenge headless). Full evidence: `docs/reports/ACQUISITION_REPORT.md` and `docs/reports/VALIDATION_REPORT.md`.
+
+Reproduce (needs GDAL 3.12, osmium-tool, QGIS 3.40; ~15 GB free disk):
+
+```bash
+bash scripts/run_all.sh            # pinned Geofabrik snapshot + BGS selected entries (CRC-verified)
+bash scripts/run_all.sh --full-bgs # also downloads + MD5-verifies the whole 6.6 GB BGS archive
+```
+
+Raw inputs live in `data/raw/`, derived products in `data/derived/` (both gitignored); tracked lightweight artefacts are the AOI GeoJSON, manifests, docs, scripts, QGIS project and PNG exports.

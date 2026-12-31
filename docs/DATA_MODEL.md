@@ -2,55 +2,57 @@
 
 ## Purpose
 
-Define the engine-independent map data products. This is a target model, not a claim that all layers have already been acquired.
+Define the engine-independent map data products. This file records the **actual produced layers** from the 2026-12-31 run (Ticket 001); deviations from the target model are stated explicitly.
 
-## Canonical products
+## Canonical products produced
 
-| Product | Preferred format | Geometry/content |
-|---|---|---|
-| Area of interest | GeoPackage | Polygon/multipolygon with scope version |
-| Administrative boundaries | GeoPackage | Polygon/multipolygon |
-| Settlements and named places | GeoPackage | Points and polygons |
-| Roads and paths | GeoPackage | Directed/attributed linework; source topology preserved |
-| Railways | GeoPackage | Linework |
-| Buildings | GeoPackage | Footprints and source attributes |
-| Waterways | GeoPackage | Linework |
-| Water bodies/wetlands | GeoPackage | Polygon and line features |
-| Land use | GeoPackage | Polygon classification |
-| Land cover | GeoPackage or raster | Classification with source legend |
-| Elevation | GeoTIFF/COG | Elevation raster with vertical metadata |
-| Imagery | GeoTIFF/COG | Georeferenced raster with acquisition metadata |
-| Hillshade | GeoTIFF/COG | Derived visualisation raster |
+Vector container: `data/derived/canonical.gpkg` (gitignored derived store; regenerate with `scripts/extract_osm_canonical.py`). Metric CRS: custom TM centred on AOI (see `docs/GEOGRAPHIC_SCOPE.md`). Every OSM-derived feature carries `canon_source_id` (`osm:<layer>`) and `src_snapshot` (`geofabrik-zimbabwe-261230`).
+
+| Layer | Features | Geometry | Content / notes |
+|---|---|---|---|
+| `aoi_project_v1` | 1 | Polygon | Project AOI v1 (2780.49 km²) |
+| `admin_boundaries` | 14 | MultiPolygon | OSM `boundary=administrative` clipped to AOI (Harare Province, Norton, Epworth, wards, parts of Goromonzi/Seke districts…) |
+| `settlements_places` | 124 | Point | OSM `place=*` points (city/town/village/suburb/farm…) |
+| `transport_roads` | 40,858 | MultiLineString | `highway=*` ways; OSM-promoted tags + `other_tags` payload preserved (1,954 features carry `oneway` in `other_tags` — direction semantics retained, not normalised away) |
+| `transport_railways` | 386 | MultiLineString | `railway=*` ways/relations |
+| `buildings` | 428,120 | MultiPolygon | `building=*`/`building:part` polygons; `osm_id` back-filled from OGR `osm_way_id` where the OSM driver leaves it null for way polygons (relations keep relation `osm_id`; distinguish via `osm_way_id`) |
+| `hydro_waterways` | 868 | MultiLineString | `waterway=*` lines |
+| `hydro_water_bodies` | 629 | MultiPolygon | `natural=water`, `waterway=riverbank` polygons |
+| `landuse_natural` | 2,049 | MultiPolygon | `landuse=*`/`natural=*` polygons (incl. water-tagged features also present in `hydro_water_bodies` by source-tag derivation; layers are separate thematic views, not deduplicated) |
+| `pois` | 1,722 | Point | Point POIs only (`amenity/shop/tourism/leisure/office/public_transport/healthcare` nodes). Area POIs (polygon features with those tags) are in `landuse_natural`/source extract but not promoted to point POIs — documented deviation. |
+
+Rasters in `data/derived/` (`scripts/build_rasters.py`, metric CRS):
+
+| Product | Size | Pixel | Notes |
+|---|---|---|---|
+| `elevation_srtm_aoi.tif` | 3208×2197 | 30 m | SRTMGL1 via BGS; bilinear warp from EPSG:32735 (resampling documented; native ~30 m, no resolution gain implied); NoData −32768; AOI valid fraction 1.000 (500 m samples); elevations 1149–1650 m |
+| `hillshade_srtm_aoi.tif` | 3208×2197 | 30 m | `gdaldem hillshade` az315/alt45, edges computed |
+| `imagery_sentinel2_harare10m_aoi.tif` | 9625×6591 | 10 m | Bands Red(B4)/Green(B3)/Blue(B2)/NIR(B8) UInt16, nearest-neighbour warp from EPSG:32735; **77.1 % of AOI samples valid** (Harare tile footprint; fringes documented) |
+| `imagery_sentinel2_harare10m_rgb8.tif` | 2406×1648 | 40 m | 8-bit RGB display overview (DN 100–2500 → 0–255) for projects/exports; not an analytical product |
+| `imagery_sentinel2_zimbabwe50m_rgb8.tif` | (see acquisition report) | 50 m | National 50 m RGB gap-fill context under the 10 m layer where the full BGS archive was available; coarse context only |
+
+Land-cover raster: **not produced** (no licence-verified source in candidate set; OSM land-use vectors delivered instead — see `docs/SOURCES.md`).
 
 ## Data integrity
 
-- Preserve source feature IDs and source tags/attributes.
-- Preserve source geometry separately from normalised/derived geometry.
-- Do not silently deduplicate features from different providers.
-- Cross-source matching must retain both source identities and record match confidence/method.
-- Distinguish observed attributes from inferred attributes.
-- Inferred building height, type, material or vegetation class must carry an inference flag, method and confidence; never present it as source truth.
-- Keep topology and routing semantics in explicit fields or related tables; do not infer direction solely from line geometry.
-- Store source provenance at layer and, where practical, feature level.
+- Preserve source feature IDs and source tags/attributes (`osm_id`/`osm_way_id`, promoted fields, verbatim `other_tags`).
+- Raw snapshot retained unchanged in `data/raw/` (gitignored); canonical layers are clipped/reprojected derivatives only. Buffered extract (0.15° beyond AOI, complete ways) precedes AOI clipping, so boundary-crossing ways are cut at the AOI by intersection, not lost.
+- Geometry repair policy: `ogr2ogr --makevalid` on clipped intermediates; validated post-repair invalid count = 0 in all layers. Pre-repair intermediates retained in `data/derived/intermediate/`.
+- No deduplication across sources: BGS OSM GeoPackage was compared, not merged. Within-layer duplicate OSM references after `osm_way_id` back-fill: 0.
+- Observed vs inferred: all canonical attributes are source-observed OSM tags. No inferred building height/type/material or vegetation class is stored.
 
 ## Naming
 
-Use stable, lower_snake_case layer and field names. Prefix raw source layers with a source namespace (for example `osm_roads_raw`) and use separate canonical/derived layers (for example `transport_roads`). Do not overwrite raw layers during normalisation.
+Stable lower_snake_case layers as above in one GeoPackage per collection (canonical vectors) plus separate rasters. Raw/filtered intermediates live under `data/derived/scratch|intermediate/` (gitignored).
 
 ## Coordinate conventions
 
-Every vector layer and raster must declare its CRS. For rasters, also record pixel size, NoData value, vertical units/datum where known, acquisition date and resampling method. For vectors, record linear/area units used by derived measurements.
+Every vector layer and raster declares its CRS (custom metric TM; rasters also record pixel size/NoData in `data/derived/raster_info.json`). Areas in km², lengths in km/m in reports.
 
 ## Output packaging
 
-Prefer one GeoPackage per logical vector collection or a carefully organised multi-layer GeoPackage. Large rasters should be tiled/COG where practical. Avoid one giant monolithic file if it makes incremental acquisition, validation or inspection difficult.
-
-Every delivery includes:
-- data manifest;
-- source/licence attribution;
-- layer catalogue;
-- CRS and units report;
-- coverage report;
-- validation report;
-- QGIS project with sensible layer order, styles and map extent;
-- lightweight overview exports for quick inspection.
+- Manifest: `data/manifest.json` (+ `data/bgs_file_manifest.json` entry inventory).
+- Attribution/licence on layers (`canon_source_id`, `src_snapshot`) and exported maps (OSM ODbL; SRTM public domain; Copernicus notice; BGS/Zenodo CC BY record with component terms).
+- Validation: `docs/reports/VALIDATION_REPORT.md` (+ `data/derived/validation.json`).
+- QGIS project: `qgis/greater_harare.qgs` (relative `../data/derived/...` datasources) with 4 layouts; exports in `qgis/exports/`.
+- Reproduction: `scripts/run_all.sh` (see README).

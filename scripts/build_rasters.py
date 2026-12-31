@@ -69,10 +69,10 @@ def main():
     if not os.path.exists(HARARE): raise SystemExit(f"missing Harare imagery: {HARARE}")
     minx, miny, maxx, maxy = aoi_envelope_4326()
     pad = 0.02  # degrees, warp target padding beyond AOI envelope
-    te4326 = f"{minx-pad} {miny-pad} {maxx+pad} {maxy+pad}"
+    te4326 = [f"{minx-pad:.8f}", f"{miny-pad:.8f}", f"{maxx+pad:.8f}", f"{maxy+pad:.8f}"]
 
     elev = os.path.join(DER, "elevation_srtm_aoi.tif")
-    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", te4326, "-te_srs", "EPSG:4326",
+    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
          "-tr", "30", "30", "-r", "bilinear", "-srcnodata", "-32768", "-dstnodata", "-32768",
          "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", SRTM, elev])
     hs = os.path.join(DER, "hillshade_srtm_aoi.tif")
@@ -87,19 +87,24 @@ def main():
     src = None
     # Band order in file is B2,B3,B4,B8 (per .aux.xml); output R=B4,G=B3,B=B2,NIR=B8 => -b 3 -b 2 -b 1 -b 4
     img = os.path.join(DER, "imagery_sentinel2_harare10m_aoi.tif")
-    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", te4326, "-te_srs", "EPSG:4326",
+    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
          "-tr", "10", "10", "-r", "near", "-b", "3", "-b", "2", "-b", "1", "-b", "4",
          "-dstnodata", "0", "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", HARARE, img])
     for p, d in zip([img], [["Red (B4)", "Green (B3)", "Blue (B2)", "NIR (B8)"]]):
         ds = gdal.Open(p, gdal.GA_Update)
         for i, name in enumerate(d, 1): ds.GetRasterBand(i).SetDescription(name)
         ds = None
+    rgb16 = os.path.join(DER, "imagery_sentinel2_harare10m_rgb16_40m.tif")
+    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
+         "-tr", "40", "40", "-r", "average", "-b", "3", "-b", "2", "-b", "1",
+         "-dstnodata", "0", "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", HARARE, rgb16])
     rgb = os.path.join(DER, "imagery_sentinel2_harare10m_rgb8.tif")
-    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", te4326, "-te_srs", "EPSG:4326",
-         "-tr", "40", "40", "-r", "average", "-b", "1", "-b", "2", "-b", "3",
-         "-scale", "100", "2500", "0", "255", "-scale", "100", "2500", "0", "255",
-         "-scale", "100", "2500", "0", "255", "-ot", "Byte", "-dstnodata", "0",
-         "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", HARARE, rgb])
+    # Sentinel-2 L2A DN: reflectance*10000; 100..2500 DN (~1%..25%) stretched to 8-bit for display only
+    ds = gdal.Open(rgb16)
+    gdal.Translate(rgb, ds, format="GTiff", bandList=[1, 2, 3], outputType=gdal.GDT_Byte,
+                   scaleParams=[[100, 2500, 0, 255]] * 3, noData=0,
+                   creationOptions=["COMPRESS=DEFLATE", "TILED=YES"])
+    ds = None
 
     info = {"inputs": {"srtm": os.path.relpath(SRTM, ROOT), "harare10m": os.path.relpath(HARARE, ROOT)},
             "harare_band_descriptions_source": desc,

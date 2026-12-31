@@ -2,72 +2,53 @@
 
 This file is the source-of-truth register for geographic inputs. A source is not approved for processing or redistribution until its exact version, coverage, licence and attribution are verified.
 
-## Candidate 001 — Zimbabwe Open GIS Data
+## Source 001 — Zimbabwe Open GIS Data (BGS/ZGS via Zenodo) — APPROVED_WITH_COMPONENT_TERMS
 
-- Publisher/creator: British Geological Survey (BGS), with collaboration from the Zimbabwe Geological Survey (ZGS).
-- Record: [Zenodo 10.5281/zenodo.17425387](https://doi.org/10.5281/zenodo.17425387)
-- Record API: https://zenodo.org/api/records/17425387
-- Dataset title: Zimbabwe Open GIS Data.
-- Record version: inspect the live Zenodo metadata; do not assume the record remains unchanged.
-- Reported contents: SRTM elevation, Copernicus Sentinel-2 imagery, OpenStreetMap vector and vector-tile data, and an example QGIS project.
-- Reported archive size: approximately 6.6 GB.
-- Reported licence: CC BY 4.0; verify the record's current licence and any component-specific terms before reuse.
-- Intended use: inspect as a preassembled national/regional source collection, particularly the detailed Harare imagery and included GIS layers.
-- Acquisition: retrieve record JSON first, enumerate file names, sizes, checksums and download URLs from the metadata, then decide whether to download the full archive or selected files.
-- Important: a collection-level licence does not automatically override third-party component licences. Inspect OSM attribution/ODbL obligations and any imagery terms independently.
+Verified from the live Zenodo API on 2026-12-31 (`https://zenodo.org/api/records/17425387`, saved to `data/raw/zenodo_17425387_record.json`):
 
-## Candidate 002 — Geofabrik Zimbabwe OpenStreetMap extract
+- Publisher: British Geological Survey (BGS) with Zimbabwe Geological Survey (ZGS); FCDO Growth Gateway support.
+- Record: Zenodo 17425387, DOI 10.5281/zenodo.17425387, published 2025-10-23, version index 2 (`is_last: true`), record licence CC BY 4.0.
+- Single archive file: `zimbabwe_open_gis_data.zip`, 6,638,135,411 bytes, MD5 `6564430f3f60e86791c649362ef39c2a` (publisher checksum from API).
+- ZIP64 central directory (fetched by HTTP Range; full inventory in `data/bgs_file_manifest.json`): 28 entries, 12,387,231,670 bytes uncompressed. Key entries:
+  - `Digital Elevation Model/Zimbabwe_SRTM.tif` — 4,516,017,812 B, CRC32 `600a8d7b` (locally verified after range extraction).
+  - `Satellite Imagery/Harare_10m_Bands_2_3_4_8.tif` (+ `.ovr`, `.aux.xml`) — 241,458,546 B, CRC32 `02586241` (verified).
+  - `Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.img` — 4,949,901,900 B (national 50 m gap-fill; see acquisition report).
+  - `OpenStreetMap/Zimbabwe_OSM.gpkg` — 1,383,395,328 B, CRC32 `1fb63cbc` (verified); Geofabrik OSM downloaded October 2025 per archive README.
+  - `zimababwe_open_data.qgz`, `.qlr` styles, `README.md` files.
+- Component terms (archive `README.md`, governing over the collection licence):
+  - SRTM DEM: NASA public domain ("can be used without restriction", cite SRTMGL1.003).
+  - Sentinel-2 imagery (acquired 2025-08-21 to 2025-08-30, orbits R078/R035/R135 in UTM 35S + R135/R092 in UTM 36S per `Satellite Imagery/README.txt`): free Copernicus access; products must carry **"Contains modified Copernicus Sentinel data 2025"**.
+  - OSM vectors/tiles: ODbL attribution applies ("Contains OpenStreetMap data: openstreetmap.org/copyright").
+- Harare 10 m raster facts (GDAL + `.aux.xml`): EPSG:32735, 6440×4919 px @10 m, bands B2/B3/B4/B8 (UInt16 DN), extent lon 30.739–31.356, lat −18.077…−17.621. It does **not** cover the full project AOI (Norton, Goromonzi/Arcturus east, Domboshava north lie outside); AOI sample coverage of the derived mosaic is 77.1 % (see validation report). The national 50 m image is used only as coarse fringe context where licence terms above are met.
+- SRTM facts: EPSG:32735 mosaic, 58345×38697 px, ~1 arc-second (~30 m); Harare-area elevations 1149–1650 m.
+- Acquisition method: disk checked first (86 GB free); selected entries range-extracted with per-entry CRC32 verification (`scripts/bgs_range_extract.py`) to avoid depending on the full 6.6 GB download. Full-archive download state and locally computed MD5 are recorded in `data/manifest.json`.
+- Status: `APPROVED_WITH_COMPONENT_TERMS` — components kept attributable separately in every output; not merged into a single redistributable product that strips component obligations.
 
-- Publisher: Geofabrik.
-- Download page: https://download.geofabrik.de/africa/zimbabwe.html
-- Expected PBF URL: https://download.geofabrik.de/africa/zimbabwe-latest.osm.pbf
-- Expected checksum sidecar: https://download.geofabrik.de/africa/zimbabwe-latest.osm.pbf.md5 (verify availability and format).
-- Data: OpenStreetMap roads, buildings, land use, waterways, transport, points of interest and other mapped features.
-- Licence: Open Database License (ODbL) 1.0; preserve attribution and assess database/produced-work obligations for distribution.
-- Intended use: current vector coverage and comparison with the OSM content bundled in the BGS collection.
-- Acquisition: pin the actual timestamp and checksum of the downloaded snapshot. Never treat the mutable `latest` URL as a reproducible version identifier.
-- Important: the Geofabrik extract excludes OSM contributor usernames, user IDs and changeset IDs.
+## Source 002 — Geofabrik Zimbabwe OSM extract — APPROVED (canonical vector source)
 
-## Candidate 003 — Zimbabwe Geoportal
+- Publisher: Geofabrik. Page: https://download.geofabrik.de/africa/zimbabwe.html
+- Mutable URL `https://download.geofabrik.de/africa/zimbabwe-latest.osm.pbf` redirects (301 → 307) to dated snapshot `zimbabwe-261230.osm.pbf`. The **dated** file is the pinned input:
+  - Size 182,821,582 bytes; HTTP Last-Modified 2026-12-30T23:53:50Z.
+  - PBF header: `osmosis_replication_timestamp=2026-12-30T21:21:26Z`, sequence 3741, generator osmium/1.16.0.
+  - Publisher MD5 sidecar (`zimbabwe-latest.osm.pbf.md5`): `defa78825cf42ffc3e28c6bb6583bca5`; local MD5 matches exactly (verified 2026-12-31).
+- Licence: ODbL 1.0 (OpenStreetMap contributors); attribution "© OpenStreetMap contributors" carried on all derived layers/maps. Geofabrik extracts exclude OSM user IDs/changeset IDs.
+- Status: `APPROVED`. This snapshot (2026-12-30) is the canonical vector source. The BGS-bundled OSM GeoPackage (Oct 2025) was compared in AOI bbox (`data/derived/bgs_osm_comparison.json`): buildings 421,497 (BGS, bbox) vs 428,120 (canonical, AOI polygon), roads 42,296 vs 40,858, railways 404 vs 386, waterways 796 vs 868. The newer pinned snapshot was chosen; BGS layers were not merged into canonical outputs.
+
+## Source 003 — Zimbabwe Geoportal — UNVERIFIED (no data obtained)
 
 - Portal: https://www.zimgeoportal.org.zw/
-- Data catalogue: discover through the portal's current catalogue; do not guess dataset download URLs.
-- Candidate themes: administrative boundaries, settlements, transport, hydrography, land cover and other national datasets.
-- Intended use: locate authoritative boundary and thematic data that improves or validates OSM coverage.
-- Access: determine whether registration is required for each dataset.
-- Licence: inspect per dataset; portal-wide openness must not be assumed.
-- Acquisition: record the exact dataset page, publisher, version/date, file URL, licence and attribution.
+- Headless probes on 2026-12-31 returned a Cloudflare "Just a moment…" JS challenge (size 4902) and, on repeat probe via `scripts/fetch_sources.py`, HTTP 403. No catalogue, dataset page or licence could be read without a browser/interactive flow, and no endpoints were guessed and no access control bypassed.
+- Consequence: no authoritative Zimbabwean administrative-boundary dataset was obtained from this source. The project AOI therefore uses OSM administrative boundaries + settlement/corridor rules and is explicitly labelled a **project AOI**, not an official boundary (see `docs/GEOGRAPHIC_SCOPE.md`). Status remains `UNVERIFIED` until a dataset page and licence can be inspected.
 
-## Additional candidates — not yet approved
+## Not acquired (documented decisions)
 
-Potential sources for later comparison include Copernicus DEM, ESA WorldCover, additional Sentinel products, and other openly licensed elevation, hydrography and imagery products. Do not add them merely because they are available. Compare their actual AOI coverage, resolution, vertical datum, acquisition date, cloud conditions, licence and processing cost against the existing candidates first.
-
-## Required manifest fields
-
-Each acquired file must have a machine-readable manifest entry containing:
-
-- stable source ID;
-- dataset title and publisher;
-- source record/page URL;
-- direct download URL or API endpoint;
-- version, publication date and source snapshot timestamp;
-- retrieval timestamp (UTC);
-- original filename and byte size;
-- checksum algorithm and checksum;
-- licence identifier, licence URL and required attribution;
-- native format and CRS;
-- geographic coverage;
-- resolution/scale where applicable;
-- processing status and derived outputs;
-- known limitations and validation notes.
+- Standalone raster land-cover product: no licence-verified source in the candidate set; OSM `landuse`/`natural` polygons are delivered as the land-use/natural layer instead. Not fabricated.
+- BGS `Zimbabwe_OSM_tiles.mbtiles` and example QGIS project: inventoried, not used as canonical inputs (vector source of truth is the pinned Geofabrik snapshot above).
 
 ## Approval states
 
-Use exactly one of:
+- `APPROVED` — licence, provenance, coverage and technical suitability verified (Source 002).
+- `APPROVED_WITH_COMPONENT_TERMS` — verified record, but component licences apply separately (Source 001).
+- `UNVERIFIED` — information could not be established (Source 003).
 
-- `CANDIDATE` — discovered but not fully checked.
-- `APPROVED` — licence, provenance, coverage and technical suitability verified.
-- `REJECTED` — unsuitable; record why.
-- `UNVERIFIED` — information could not be established.
-
-Never upgrade a source to APPROVED based solely on its availability or a search-result snippet.
+Every acquired file's provenance (URL, version, timestamps, size, checksum, licence, attribution) is machine-readable in `data/manifest.json` with the full BGS entry inventory in `data/bgs_file_manifest.json`.
