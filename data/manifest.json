@@ -1,5 +1,5 @@
 {
- "generated_at_utc": "2026-12-31T15:54:57.956998+00:00",
+ "generated_at_utc": "2026-12-31T16:18:24.385538+00:00",
  "sources": [
   {
    "source_id": "bgs-zimbabwe-open-gis-data-zenodo-17425387",
@@ -18,9 +18,9 @@
     "size_bytes": 6638135411,
     "checksum": "md5:6564430f3f60e86791c649362ef39c2a",
     "download_url": "https://zenodo.org/api/records/17425387/files/zimbabwe_open_gis_data.zip/content",
-    "local_download_state": "partial_bytes=2070245376_of_6638135411"
+    "local_download_state": "downloaded_md5:6564430f3f60e86791c649362ef39c2a"
    },
-   "retrieval_timestamp_utc": "2026-12-31T15:54:57.956998+00:00",
+   "retrieval_timestamp_utc": "2026-12-31T16:18:24.385538+00:00",
    "status": "APPROVED_WITH_COMPONENT_TERMS",
    "notes": "Single-file archive; inventory from ZIP64 central directory (28 entries) recorded in data/bgs_file_manifest.json. Selected entries range-extracted with CRC32 verification (scripts/bgs_range_extract.py)."
   },
@@ -33,14 +33,14 @@
    "dated_snapshot_url": "https://download.geofabrik.de/africa/zimbabwe/zimbabwe-261230.osm.pbf",
    "dated_snapshot": "zimbabwe-261230.osm.pbf",
    "size_bytes": 182821582,
-   "http_last_modified": "Wed, 30 Dec 2026 23:53:50 GMT",
+   "http_last_modified": "Wed, 30 Dec 2026 23:28:43 GMT",
    "replication_timestamp": "2026-12-30T21:21:26Z",
    "publisher_md5_sidecar": "defa78825cf42ffc3e28c6bb6583bca5  zimbabwe-latest.osm.pbf",
    "local_file": "data/raw/zimbabwe-261230.osm.pbf",
    "local_md5": "defa78825cf42ffc3e28c6bb6583bca5",
    "licence": "ODbL 1.0 (OpenStreetMap contributors)",
    "attribution": "\u00a9 OpenStreetMap contributors, see openstreetmap.org/copyright",
-   "retrieval_timestamp_utc": "2026-12-31T15:54:57.956998+00:00",
+   "retrieval_timestamp_utc": "2026-12-31T16:18:24.385538+00:00",
    "status": "APPROVED",
    "notes": "Geofabrik extracts exclude OSM user IDs/changeset IDs. Mutable latest URL resolved to dated snapshot; local md5 must match publisher sidecar."
   },
@@ -49,9 +49,9 @@
    "title": "Zimbabwe Geoportal catalogue probe",
    "publisher": "Government of Zimbabwe (portal)",
    "portal_url": "https://www.zimgeoportal.org.zw/",
-   "probe_result": "403 https://www.zimgeoportal.org.zw/ 4902",
+   "probe_result": "403 https://www.zimgeoportal.org.zw/ 4909",
    "licence": "UNVERIFIED - no dataset page or licence could be read headlessly",
-   "retrieval_timestamp_utc": "2026-12-31T15:54:57.956998+00:00",
+   "retrieval_timestamp_utc": "2026-12-31T16:18:24.385538+00:00",
    "status": "UNVERIFIED",
    "notes": "Portal responds with Cloudflare 'Just a moment...' JS challenge to headless HTTP; no catalogue/endpoints were guessed and no access control was bypassed. No authoritative boundary dataset was obtained from this source; OSM administrative boundaries are used instead (documented in docs/SOURCES.md)."
   }

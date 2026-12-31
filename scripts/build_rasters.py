@@ -106,10 +106,32 @@ def main():
                    creationOptions=["COMPRESS=DEFLATE", "TILED=YES"])
     ds = None
 
+    # Optional national 50 m gap-fill (BGS Zimbabwe_50m .img; bands B2,B3,B4,B5,B6,B7,B8A,B11,B12).
+    # Present only when the full BGS archive was downloaded/extracted locally; coarse context
+    # under the 10 m Harare layer, never presented as 10 m detail.
+    nat50 = os.path.join(BGS, "Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.img")
+    nat50_out = None
+    if os.path.exists(nat50):
+        nat16 = os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb16.tif")
+        run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
+             "-tr", "50", "50", "-r", "average", "-b", "3", "-b", "2", "-b", "1",
+             "-dstnodata", "0", "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", nat50, nat16])
+        nat50_out = os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb8.tif")
+        ds = gdal.Open(nat16)
+        gdal.Translate(nat50_out, ds, format="GTiff", bandList=[1, 2, 3], outputType=gdal.GDT_Byte,
+                       scaleParams=[[100, 3000, 0, 255]] * 3, noData=0,
+                       creationOptions=["COMPRESS=DEFLATE", "TILED=YES"])
+        ds = None
+        print("national 50m gap-fill built:", nat50_out)
+    else:
+        print("national 50m .img not present locally - skipping gap-fill (documented in acquisition report)")
+
     info = {"inputs": {"srtm": os.path.relpath(SRTM, ROOT), "harare10m": os.path.relpath(HARARE, ROOT)},
             "harare_band_descriptions_source": desc,
             "outputs": {}}
-    for key, p in (("elevation", elev), ("hillshade", hs), ("imagery10m", img), ("imagery_rgb8_40m", rgb)):
+    pairs = [("elevation", elev), ("hillshade", hs), ("imagery10m", img), ("imagery_rgb8_40m", rgb)]
+    if nat50_out: pairs.append(("imagery50m_gapfill", nat50_out))
+    for key, p in pairs:
         info["outputs"][key] = raster_info(p)
         print(key, info["outputs"][key]["size_px"], info["outputs"][key]["pixel_size_m"])
     json.dump(info, open(os.path.join(DER, "raster_info.json"), "w"), indent=1)

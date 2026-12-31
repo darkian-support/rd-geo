@@ -29,7 +29,7 @@ Rasters in `data/derived/` (`scripts/build_rasters.py`, metric CRS):
 | `hillshade_srtm_aoi.tif` | 3208×2197 | 30 m | `gdaldem hillshade` az315/alt45, edges computed |
 | `imagery_sentinel2_harare10m_aoi.tif` | 9625×6591 | 10 m | Bands Red(B4)/Green(B3)/Blue(B2)/NIR(B8) UInt16, nearest-neighbour warp from EPSG:32735; **77.1 % of AOI samples valid** (Harare tile footprint; fringes documented) |
 | `imagery_sentinel2_harare10m_rgb8.tif` | 2406×1648 | 40 m | 8-bit RGB display overview (DN 100–2500 → 0–255) for projects/exports; not an analytical product |
-| `imagery_sentinel2_zimbabwe50m_rgb8.tif` | (see acquisition report) | 50 m | National 50 m RGB gap-fill context under the 10 m layer where the full BGS archive was available; coarse context only |
+| `imagery_sentinel2_zimbabwe50m_rgb8.tif` | 1925×1318 | 50 m | National 50 m RGB gap-fill context under the 10 m layer (full BGS archive downloaded + MD5-verified, entry extracted locally); AOI valid fraction 1.000; coarse context only, never presented as 10 m detail |
 
 Land-cover raster: **not produced** (no licence-verified source in candidate set; OSM land-use vectors delivered instead — see `docs/SOURCES.md`).
 

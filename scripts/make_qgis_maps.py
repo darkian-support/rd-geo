@@ -32,6 +32,7 @@ GPKG = os.path.join(DER, "canonical.gpkg")
 ELEV = os.path.join(DER, "elevation_srtm_aoi.tif")
 HILL = os.path.join(DER, "hillshade_srtm_aoi.tif")
 IMG = os.path.join(DER, "imagery_sentinel2_harare10m_rgb8.tif")
+IMG50 = os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb8.tif")
 EXPORTS = os.path.join(ROOT, "qgis/exports"); os.makedirs(EXPORTS, exist_ok=True)
 ATTR = ("Data: © OpenStreetMap contributors (ODbL 1.0), Geofabrik snapshot 2026-12-30 • "
         "Elevation: SRTM (public domain, NASA) via BGS Zimbabwe Open GIS Data (Zenodo 10.5281/zenodo.17425387, CC BY 4.0) • "
@@ -55,6 +56,7 @@ def add_ras(path, key, title):
 add_ras(ELEV, "elevation", "Elevation SRTM 30 m")
 add_ras(HILL, "hillshade", "Hillshade SRTM")
 add_ras(IMG, "imagery", "Sentinel-2 Harare 10 m RGB (40 m overview)")
+if os.path.exists(IMG50): add_ras(IMG50, "imagery50", "Sentinel-2 Zimbabwe 50 m RGB (gap-fill context)")
 add_vec("landuse_natural", "landuse_natural")
 add_vec("hydro_water_bodies", "hydro_water_bodies")
 add_vec("hydro_waterways", "hydro_waterways")
@@ -184,11 +186,11 @@ aoi_ext = aoi_rect()
 central = central_rect if central_rect else aoi_ext
 over = make_layout("01_regional_overview", "Greater Harare — regional overview (project AOI v1)",
     "Imagery base • road hierarchy • water • settlements • AOI boundary",
-    aoi_ext, ["aoi_project_v1", "settlements_places", "transport_roads", "transport_railways", "hydro_waterways", "hydro_water_bodies", "imagery"],
+    aoi_ext, ["aoi_project_v1", "settlements_places", "transport_roads", "transport_railways", "hydro_waterways", "hydro_water_bodies", "imagery", "imagery50"],
     ["imagery", "transport_roads", "transport_railways", "hydro_waterways", "hydro_water_bodies", "settlements_places", "aoi_project_v1"])
 cen = make_layout("02_central_greater_harare", "Central Greater Harare",
     "Harare Province extent • imagery + roads + buildings + POIs",
-    central, ["aoi_project_v1", "settlements_places", "pois", "buildings", "hydro_waterways", "transport_railways", "transport_roads", "imagery"],
+    central, ["aoi_project_v1", "settlements_places", "pois", "buildings", "hydro_waterways", "transport_railways", "transport_roads", "imagery", "imagery50"],
     ["imagery", "transport_roads", "buildings", "hydro_waterways", "pois", "settlements_places", "aoi_project_v1"])
 cor = make_layout("03_corridor_map", "Wider region — transport corridors",
     "Hillshade base • road hierarchy • railways • settlements • AOI",
@@ -196,7 +198,7 @@ cor = make_layout("03_corridor_map", "Wider region — transport corridors",
     ["hillshade", "transport_roads", "transport_railways", "hydro_waterways", "settlements_places", "admin_boundaries", "aoi_project_v1"])
 cov = make_layout("04_coverage_data_quality", "Coverage / data quality",
     "AOI vs Sentinel-2 Harare tile (40 m overview raster extent) • SRTM elevation extent • settlement anchors — see VALIDATION_REPORT.md for valid-pixel sampling",
-    aoi_ext, ["aoi_project_v1", "settlements_places", "imagery", "elevation"],
+    aoi_ext, ["aoi_project_v1", "settlements_places", "imagery", "imagery50", "elevation"],
     ["elevation", "imagery", "settlements_places", "aoi_project_v1"])
 
 # layer tree order/groups in main project
