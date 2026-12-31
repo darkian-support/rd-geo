@@ -79,7 +79,26 @@ jobs:
           cp data/source-bundle-download/data/manifest.json data/manifest.json
           cp data/source-bundle-download/data/bgs_file_manifest.json data/bgs_file_manifest.json
           python scripts/verify_source_bundle.py --root . --manifest data/source-bundle-manifest.json
-          echo "Verified source bundle run ID: ${{ steps.source.outputs.run_id }}"
+          BUNDLE_ID=$(python3 -c "import json; print(json.load(open('data/source-bundle-manifest.json'))['bundle_id'])")
+          python3 - <<PYEOF
+          import json, datetime
+          rec = {
+            "source_bundle_run_id": "${{ steps.source.outputs.run_id }}",
+            "artifact_name": "red-dust-source-bundle",
+            "bundle_id": "$BUNDLE_ID",
+            "verified_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "manifest": "data/source-bundle-manifest.json",
+            "restored_to": ["data/raw/zimbabwe_open_gis_data.zip", "data/raw/zimbabwe-261230.osm.pbf"],
+          }
+          json.dump(rec, open("data/source_bundle_consumption.json", "w"), indent=1)
+          PYEOF
+          echo "Verified source bundle run ID: ${{ steps.source.outputs.run_id }} bundle_id=$BUNDLE_ID"
+          {
+            echo "## Source bundle consumed"
+            echo "- source_bundle_run_id: ${{ steps.source.outputs.run_id }}"
+            echo "- artifact_name: red-dust-source-bundle"
+            echo "- bundle_id: $BUNDLE_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Inspect runner capacity
         shell: bash
@@ -175,11 +194,16 @@ jobs:
           - Keep the working tree coherent and reproducible. Do not commit generated data accidentally.
           - If a requirement cannot be completed due to disk, network, authentication, memory or time constraints, preserve scripts and partial metadata, and report exact evidence and remaining work.
 
+          SOURCE BUNDLE (MANDATORY, Ticket 002)
+          - Before you start, the workflow downloaded artifact `red-dust-source-bundle` from the exact run ID given as `source_bundle_run_id`, restored it to `data/raw/`, and verified `data/source-bundle-manifest.json` (sizes + SHA-256) with `scripts/verify_source_bundle.py`. Fail closed already happened in the workflow if anything was missing/mismatched.
+          - Do NOT re-download the BGS Zenodo archive or the Geofabrik PBF; there is no fallback. Use the restored files at `data/raw/zimbabwe_open_gis_data.zip` and `data/raw/zimbabwe-261230.osm.pbf`. Extract only specific entries you need.
+          - Record the consumed bundle (run ID, artifact name, bundle_id from `data/source_bundle_consumption.json`) in your processing report.
+
           EXECUTION
           1. Inspect environment capacity and available GIS tooling.
           2. Define and validate the wide AOI.
-          3. Inspect the BGS Zenodo record metadata and source files.
-          4. Acquire only data that can be safely stored and processed in this environment.
+          3. Inspect the restored source-bundle manifest and source files (no re-download).
+          4. Acquire only additional data that can be safely stored and processed in this environment (new sources beyond the bundle still need full provenance).
           5. Acquire/compare the Geofabrik OSM snapshot.
           6. Produce canonical layers and validation reports.
           7. Generate QGIS project and lightweight map exports where possible.

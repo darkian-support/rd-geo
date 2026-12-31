@@ -22,6 +22,8 @@ Outputs: data/derived/aoi.gpkg (canonical CRS) + data/aoi_project_v1.geojson (EP
 """
 import heapq, json, math, os, subprocess, sys
 from osgeo import ogr, osr
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from metric_crs import METRIC_WKT1  # noqa: E402  (named custom TM; see metric_crs.py)
 
 ogr.UseExceptions()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -57,7 +59,9 @@ def srs4326():
 
 
 def srs_metric():
-    s = osr.SpatialReference(); s.ImportFromProj4(METRIC_PROJ4)
+    # Named WKT (Ticket 002): identical TM parameters to METRIC_PROJ4, but the
+    # stored SRS carries the name RD_GreaterHarare_TM_v1 instead of "unknown".
+    s = osr.SpatialReference(); s.ImportFromWkt(METRIC_WKT1)
     s.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER); return s
 
 

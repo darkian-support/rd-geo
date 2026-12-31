@@ -5,6 +5,8 @@ missing required settlement in AOI, empty required layer, missing CRS.
 Warnings (invalid geometry counts, nodata coverage, duplicates) are reported."""
 import json, os, re, sys
 from osgeo import ogr, osr, gdal
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gpkg_crs  # noqa: E402  (stdlib SQLite GeoPackage CRS metadata checker)
 
 ogr.UseExceptions(); gdal.UseExceptions()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +19,7 @@ REQUIRED_LAYERS = ["transport_roads", "buildings", "hydro_waterways", "hydro_wat
 warnings = []; errors = []
 
 
-def layer_stats(gpkg):
+def layer_stats(gpkg, expected_crs_info=None):
     ds = ogr.Open(gpkg)
     out = {}
     for i in range(ds.GetLayerCount()):
@@ -43,10 +45,23 @@ def layer_stats(gpkg):
             elif oid in ids: dup += 1
             else: ids.add(oid)
             if has_src and f.GetField("canon_source_id"): src_ok += 1
+        # CRS reporting: prefer the SQLite metadata tables (Ticket 002). OGR
+        # GetName() returns 'unknown' for a nameless-but-valid custom CRS, so
+        # a bare GetName() must never be the whole story.
+        crs_label = srs.GetName() if srs else None
+        crs_detail = None
+        if expected_crs_info is not None:
+            crs_detail = expected_crs_info["layers"].get(name)
+            if crs_detail is not None:
+                crs_label = crs_detail.get("crs_label") or crs_label
         out[name] = {"feature_count": total, "invalid_geometries": invalid, "missing_geometry": no_geom,
                      "missing_osm_reference": missing_ref,
                      "duplicate_osm_ids": dup, "has_crs": srs is not None,
                      "crs_name": srs.GetName() if srs else None,
+                     "crs_label": crs_label,
+                     "crs_srs_id": crs_detail.get("geometry_srs_id") if crs_detail else None,
+                     "crs_srs_name": crs_detail.get("srs_name") if crs_detail else None,
+                     "crs_ok": crs_detail.get("ok") if crs_detail else None,
                      "fields": fields, "features_with_source_id": src_ok}
         if total == 0: warnings.append(f"layer {name} is EMPTY")
         if invalid: warnings.append(f"layer {name}: {invalid} invalid geometries after --makevalid repair")
@@ -129,7 +144,16 @@ def intermediate_invalid():
 
 def main():
     gpkg = os.path.join(DER, "canonical.gpkg")
-    stats = layer_stats(gpkg) if os.path.exists(gpkg) else {}
+    # Ticket 002: inspect GeoPackage CRS metadata tables directly and compare
+    # with the expected custom TM CRS. Missing/inconsistent metadata is a hard
+    # error; a merely unnamed ('unknown') but correct definition is a warning.
+    crs_info = gpkg_crs.inspect_gpkg(gpkg) if os.path.exists(gpkg) else None
+    if crs_info is not None:
+        for p in crs_info["problems"]:
+            errors.append(f"canonical.gpkg CRS metadata: {p}")
+        for w in crs_info["warnings"]:
+            warnings.append(f"canonical.gpkg CRS metadata: {w}")
+    stats = layer_stats(gpkg, crs_info) if os.path.exists(gpkg) else {}
     for rl in REQUIRED_LAYERS:
         if rl not in stats: errors.append(f"required layer {rl} missing from canonical.gpkg")
         elif stats[rl]["feature_count"] == 0: errors.append(f"required layer {rl} is empty")
@@ -158,6 +182,8 @@ def main():
         "settlements_required": settle,
         "corridors": aoi_info.get("corridors", {}),
         "layers": stats,
+        "gpkg_crs_metadata": ({"ok": crs_info["ok"], "problems": crs_info["problems"],
+                               "warnings": crs_info["warnings"]} if crs_info else None),
         "intermediate_prepair_layers": intermediate_invalid(),
         "rasters": raster_aoi_coverage(),
         "roads_oneway_preservation_sample": road_oneway,
@@ -178,7 +204,15 @@ def main():
     lines += ["", "## Layers (canonical.gpkg)", "",
               "| Layer | Features | Invalid | Duplicate osm_ids | CRS | With source id |", "|---|---|---|---|---|---|"]
     for nm, s in stats.items():
-        lines.append(f"| {nm} | {s['feature_count']} | {s['invalid_geometries']} | {s['duplicate_osm_ids']} | {s['crs_name']} | {s['features_with_source_id']} |")
+        lines.append(f"| {nm} | {s['feature_count']} | {s['invalid_geometries']} | {s['duplicate_osm_ids']} | {s.get('crs_label') or s['crs_name']} | {s['features_with_source_id']} |")
+    if crs_info is not None:
+        lines += ["", "## GeoPackage CRS metadata (SQLite tables)", "",
+                  "Checked directly in `gpkg_spatial_ref_sys` / `gpkg_contents` / "
+                  "`gpkg_geometry_columns` against the expected custom TM CRS "
+                  f"`{gpkg_crs.METRIC_NAME}` (`{gpkg_crs.METRIC_PROJ4}`).", "",
+                  "| Layer | srs_id | Stored srs_name | CRS ok |", "|---|---|---|---|"]
+        for nm, info in crs_info["layers"].items():
+            lines.append(f"| {nm} | {info.get('geometry_srs_id')} | {info.get('srs_name')} | {info['ok']} |")
     lines += ["", "## Rasters", "",
               "| Output | Size px | Pixel size m | AOI valid fraction (band 1, 500 m samples) |", "|---|---|---|---|"]
     for k, r in report["rasters"].items():

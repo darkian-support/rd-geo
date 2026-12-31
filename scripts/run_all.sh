@@ -8,15 +8,29 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 scripts/env_check.py
 python3 scripts/fetch_sources.py "$@"
-python3 scripts/bgs_range_extract.py data/bgs_file_manifest.json \
-  "Zimbabwe_SRTM.tif" "Harare_10m_Bands_2_3_4_8.tif" "Zimbabwe_OSM.gpkg" "README" "aux.xml" \
-  --out data/raw/bgs_extracted
-# National 50 m gap-fill source: extract locally only if the full BGS zip is present
 if [ -f data/raw/zimbabwe_open_gis_data.zip ]; then
+  # Bundle mode (Ticket 002): the pinned archive is already restored locally.
+  # Verify sizes/SHA-256 against the source-bundle manifest when present,
+  # then extract only the needed entries from the local zip (no re-download).
+  if [ -f data/source-bundle-manifest.json ]; then
+    python3 scripts/verify_source_bundle.py --root . --manifest data/source-bundle-manifest.json
+  fi
   unzip -o -q data/raw/zimbabwe_open_gis_data.zip \
+    "zimbabwe_open_gis_data/Digital Elevation Model/Zimbabwe_SRTM.tif" \
+    "zimbabwe_open_gis_data/Digital Elevation Model/Zimbabwe_SRTM.tif.aux.xml" \
+    "zimbabwe_open_gis_data/Satellite Imagery/Harare_10m_Bands_2_3_4_8.tif" \
+    "zimbabwe_open_gis_data/Satellite Imagery/Harare_10m_Bands_2_3_4_8.tif.aux.xml" \
+    "zimbabwe_open_gis_data/Satellite Imagery/Harare_10m_Bands_2_3_4_8.tif.ovr" \
     "zimbabwe_open_gis_data/Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.img" \
     "zimbabwe_open_gis_data/Satellite Imagery/Zimbabwe_50m_Bands_2_3_4_5_6_7_8a_11_12.hdr" \
+    "zimbabwe_open_gis_data/OpenStreetMap/Zimbabwe_OSM.gpkg" \
+    "zimbabwe_open_gis_data/README.md" \
+    "zimbabwe_open_gis_data/Satellite Imagery/README.txt" \
     -d data/raw/bgs_extracted || true
+else
+  python3 scripts/bgs_range_extract.py data/bgs_file_manifest.json \
+    "Zimbabwe_SRTM.tif" "Harare_10m_Bands_2_3_4_8.tif" "Zimbabwe_OSM.gpkg" "README" "aux.xml" \
+    --out data/raw/bgs_extracted
 fi
 python3 scripts/build_aoi.py
 python3 scripts/extract_osm_canonical.py

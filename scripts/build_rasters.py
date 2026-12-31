@@ -16,6 +16,8 @@ and consumed by scripts/validate.py.
 """
 import json, os, subprocess, sys
 from osgeo import gdal, osr
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from metric_crs import METRIC_WKT1  # noqa: E402  (named custom TM; same parameters as METRIC_PROJ4)
 
 gdal.UseExceptions()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -72,7 +74,7 @@ def main():
     te4326 = [f"{minx-pad:.8f}", f"{miny-pad:.8f}", f"{maxx+pad:.8f}", f"{maxy+pad:.8f}"]
 
     elev = os.path.join(DER, "elevation_srtm_aoi.tif")
-    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
+    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_WKT1, "-te", *te4326, "-te_srs", "EPSG:4326",
          "-tr", "30", "30", "-r", "bilinear", "-srcnodata", "-32768", "-dstnodata", "-32768",
          "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", SRTM, elev])
     hs = os.path.join(DER, "hillshade_srtm_aoi.tif")
@@ -87,7 +89,7 @@ def main():
     src = None
     # Band order in file is B2,B3,B4,B8 (per .aux.xml); output R=B4,G=B3,B=B2,NIR=B8 => -b 3 -b 2 -b 1 -b 4
     img = os.path.join(DER, "imagery_sentinel2_harare10m_aoi.tif")
-    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
+    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_WKT1, "-te", *te4326, "-te_srs", "EPSG:4326",
          "-tr", "10", "10", "-r", "near", "-b", "3", "-b", "2", "-b", "1", "-b", "4",
          "-dstnodata", "0", "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", HARARE, img])
     for p, d in zip([img], [["Red (B4)", "Green (B3)", "Blue (B2)", "NIR (B8)"]]):
@@ -95,7 +97,7 @@ def main():
         for i, name in enumerate(d, 1): ds.GetRasterBand(i).SetDescription(name)
         ds = None
     rgb16 = os.path.join(DER, "imagery_sentinel2_harare10m_rgb16_40m.tif")
-    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
+    run(["gdalwarp", "-overwrite", "-t_srs", METRIC_WKT1, "-te", *te4326, "-te_srs", "EPSG:4326",
          "-tr", "40", "40", "-r", "average", "-b", "3", "-b", "2", "-b", "1",
          "-dstnodata", "0", "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", HARARE, rgb16])
     rgb = os.path.join(DER, "imagery_sentinel2_harare10m_rgb8.tif")
@@ -113,7 +115,7 @@ def main():
     nat50_out = None
     if os.path.exists(nat50):
         nat16 = os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb16.tif")
-        run(["gdalwarp", "-overwrite", "-t_srs", METRIC_PROJ4, "-te", *te4326, "-te_srs", "EPSG:4326",
+        run(["gdalwarp", "-overwrite", "-t_srs", METRIC_WKT1, "-te", *te4326, "-te_srs", "EPSG:4326",
              "-tr", "50", "50", "-r", "average", "-b", "3", "-b", "2", "-b", "1",
              "-dstnodata", "0", "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", nat50, nat16])
         nat50_out = os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb8.tif")

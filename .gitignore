@@ -92,3 +92,5 @@ Testing/
 *.ovr
 *.qmd
 *.qgz~
+
+__pycache__/

@@ -88,17 +88,20 @@ def main():
     })
 
     # --- Geofabrik ---
+    # Ticket 002: pin the exact dated snapshot (no silent `latest` substitution).
+    # The dated URL is immutable; if it is unavailable fetch_sources fails loudly
+    # rather than resolving a newer snapshot.
     latest_url = "https://download.geofabrik.de/africa/zimbabwe-latest.osm.pbf"
-    final_url, hdrs = curl_head_final(latest_url)
-    m = re.search(r"zimbabwe-(\d{6})\.osm\.pbf$", final_url)
-    dated = m.group(1) if m else None
+    dated = "261230"
+    final_url = f"https://download.geofabrik.de/africa/zimbabwe/zimbabwe-{dated}.osm.pbf"
+    _, hdrs = curl_head_final(final_url)
     local = os.path.join(RAW, f"zimbabwe-{dated}.osm.pbf") if dated else None
     if local and not os.path.exists(local):
         subprocess.run(["curl", "-L", "-C", "-", "--retry", "3", "-o", local, final_url], check=True)
     md5_side = None
     if final_url:
         try:
-            md5_side = subprocess.run(["curl", "-sL", "https://download.geofabrik.de/africa/zimbabwe-latest.osm.pbf.md5"],
+            md5_side = subprocess.run(["curl", "-sL", f"https://download.geofabrik.de/africa/zimbabwe/zimbabwe-{dated}.osm.pbf.md5"],
                                       capture_output=True, text=True, timeout=60).stdout.strip()
         except Exception: pass
     info_out = subprocess.run(["osmium", "fileinfo", local], capture_output=True, text=True).stdout if local and os.path.exists(local) else ""

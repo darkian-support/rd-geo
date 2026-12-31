@@ -14,6 +14,8 @@ intermediate files in data/derived/intermediate/.
 """
 import json, os, subprocess, sys
 from osgeo import ogr
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from metric_crs import METRIC_WKT1  # noqa: E402  (named custom TM; see metric_crs.py)
 
 ogr.UseExceptions()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -93,9 +95,11 @@ def main():
         if not os.path.exists(inter_gpkg):
             print(f"WARNING no intermediate for {layer}"); continue
         # count check
+        # Named WKT instead of bare PROJ string: same TM parameters, but the
+        # GeoPackage SRS is stored with name RD_GreaterHarare_TM_v1 (Ticket 002).
         cmd = ["ogr2ogr", "-f", "GPKG", "-append" if os.path.exists(final_gpkg) else "-overwrite",
                final_gpkg, inter_gpkg, layer, "-nln", layer,
-               "-t_srs", METRIC_PROJ4, "-nlt", sources[0][1]]
+               "-t_srs", METRIC_WKT1, "-nlt", sources[0][1]]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
             print(cmd); print(r.stderr[-2000:]); raise SystemExit(r.returncode)
@@ -116,7 +120,8 @@ def main():
     # copy AOI layer into canonical package
     aoi_gpkg = os.path.join(DER, "aoi.gpkg")
     verb = "-append" if os.path.exists(final_gpkg) else "-overwrite"
-    run(["ogr2ogr", "-f", "GPKG", verb, final_gpkg, aoi_gpkg, "aoi_project_v1", "-nln", "aoi_project_v1"])
+    run(["ogr2ogr", "-f", "GPKG", verb, final_gpkg, aoi_gpkg, "aoi_project_v1", "-nln", "aoi_project_v1",
+         "-t_srs", METRIC_WKT1])
     print("canonical.gpkg written")
 
 
