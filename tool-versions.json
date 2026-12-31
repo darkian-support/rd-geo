@@ -1,0 +1,16 @@
+{
+ "recorded_at_utc": "2026-12-31T15:52:48.410806+00:00",
+ "os": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+ "python": "3.14.4",
+ "gdal": "GDAL 3.12.2 \"Chicoutimi\", released 2026/02/03",
+ "ogr": "GDAL 3.12.2 \"Chicoutimi\", released 2026/02/03",
+ "osmium_tool": "osmium version 1.19.0",
+ "qgis": "QGIS 3.40.15-Bratislava 'Bratislava' (exported)",
+ "sqlite": "3.46.1 2024-08-13 09:16:08 c9c2ab54ba1f5f46360f1b4f35d849cd3f080e6fc2b6c60e91b16c63f69aalt1 (64-bit)",
+ "memory_total_bytes": 16759398400,
+ "disk": {
+  "total_bytes": 154993672192,
+  "free_bytes": 85860737024,
+  "used_bytes": 69116157952
+ }
+}
