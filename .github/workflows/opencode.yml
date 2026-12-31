@@ -208,13 +208,12 @@ jobs:
         with:
           name: red-dust-geographic-map-products
           path: |
-            artifacts/**/*.png
-            artifacts/**/*.jpg
-            artifacts/**/*.pdf
-            artifacts/**/*.qgz
+            data/derived/**
+            qgis/**
+            artifacts/**
             docs/reports/**
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 90
 
       - name: Upload execution logs
         if: always()
