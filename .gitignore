@@ -98,3 +98,7 @@ Testing/
 *.qgz~
 
 __pycache__/
+
+# QGIS working artifacts
+*.qgs~
+*_attachments.zip

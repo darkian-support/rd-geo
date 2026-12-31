@@ -7,6 +7,8 @@ import json, os, re, sys
 from osgeo import ogr, osr, gdal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gpkg_crs  # noqa: E402  (stdlib SQLite GeoPackage CRS metadata checker)
+import landcover as lcmod  # noqa: E402  (ESA WorldCover legend/inspection, Ticket 003)
+from verify_landcover_bundle import verify_landcover  # noqa: E402
 
 ogr.UseExceptions(); gdal.UseExceptions()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -132,6 +134,61 @@ def raster_aoi_coverage():
     return out
 
 
+def landcover_section():
+    """Ticket 003: verify the land-cover source bundle (when its manifest is
+    present) and inspect the canonical categorical raster independently:
+    type/bands/CRS/geotransform/nodata, observed classes vs the publisher
+    legend, and AOI footprint vs valid-data coverage on a rasterized AOI
+    mask. Thresholds are documented in scripts/landcover.py."""
+    man_path = os.path.join(ROOT, "data/landcover-source-manifest.json")
+    ras_rel = os.path.join("data/derived", lcmod.OUTPUT_NAME)
+    ras_path = os.path.join(ROOT, ras_rel)
+    info_path = os.path.join(DER, "landcover_info.json")
+    out = {"manifest_present": os.path.exists(man_path), "raster_present": os.path.exists(ras_path),
+           "raster_path": ras_rel}
+    man = None
+    if out["manifest_present"]:
+        errs, man = verify_landcover(ROOT, man_path)
+        for e in errs:
+            errors.append(f"landcover source bundle: {e}")
+        if man is not None:
+            out["bundle_id"] = man.get("bundle_id")
+            out["product"] = (man.get("product") or {}).get("name")
+            out["licence"] = (man.get("product") or {}).get("licence")
+    if out["manifest_present"] and not out["raster_present"]:
+        errors.append("landcover source manifest present but canonical raster is missing")
+    if out["raster_present"]:
+        aoi_gpkg = os.path.join(DER, "aoi.gpkg")
+        if os.path.exists(aoi_gpkg):
+            aoi_path, aoi_layer = aoi_gpkg, "aoi_project_v1"
+        else:
+            aoi_path, aoi_layer = os.path.join(ROOT, "data/aoi_project_v1.geojson"), None
+        insp = lcmod.inspect_raster(ras_path, aoi_path=aoi_path, aoi_layer=aoi_layer)
+        out["inspection"] = {k: insp.get(k) for k in
+                             ("size_px", "bands", "data_type_gdt", "nodata", "pixel_size_m",
+                              "crs_name", "observed_classes", "class_counts",
+                              "footprint_fraction", "valid_fraction", "coverage_status",
+                              "aoi_pixels_at_raster_resolution")}
+        out["inspection"]["class_counts"] = {str(k): v for k, v in insp.get("class_counts", {}).items()}
+        for p in insp["problems"]:
+            errors.append(f"landcover raster: {p}")
+        for w in insp["warnings"]:
+            warnings.append(f"landcover raster: {w}")
+        if not os.path.exists(info_path):
+            warnings.append("landcover raster present but data/derived/landcover_info.json is missing "
+                            "(run scripts/build_landcover.py)")
+        else:
+            info = json.load(open(info_path))
+            out["info_coverage"] = info.get("coverage")
+            out["aoi_class_counts"] = info.get("class_counts_aoi")
+            if info.get("output", {}).get("size_px") != insp.get("size_px"):
+                errors.append("landcover_info.json size_px does not match raster dimensions")
+            iv = (info.get("coverage") or {}).get("valid_fraction")
+            if iv is not None and insp.get("valid_fraction") is not None and abs(iv - insp["valid_fraction"]) > 2e-3:
+                errors.append(f"landcover_info.json valid_fraction {iv} != independently measured {insp['valid_fraction']}")
+    return out
+
+
 def intermediate_invalid():
     inter = os.path.join(DER, "intermediate"); out = {}
     if not os.path.isdir(inter): return out
@@ -186,6 +243,7 @@ def main():
                                "warnings": crs_info["warnings"]} if crs_info else None),
         "intermediate_prepair_layers": intermediate_invalid(),
         "rasters": raster_aoi_coverage(),
+        "landcover": landcover_section(),
         "roads_oneway_preservation_sample": road_oneway,
         "warnings": warnings, "errors": errors,
     }
@@ -217,6 +275,26 @@ def main():
               "| Output | Size px | Pixel size m | AOI valid fraction (band 1, 500 m samples) |", "|---|---|---|---|"]
     for k, r in report["rasters"].items():
         lines.append(f"| {k} | {r['size_px']} | {r['pixel_size_m']} | {r['valid_fraction_of_aoi_samples_band1']:.3f} |")
+    lc = report.get("landcover") or {}
+    lines += ["", "## Land cover (ESA WorldCover 10 m 2021 v200)", ""]
+    if lc.get("inspection"):
+        ins = lc["inspection"]
+        lines += [f"- Source bundle: `{lc.get('bundle_id')}` ({lc.get('product')}, licence {lc.get('licence')}); "
+                  f"manifest present: {lc.get('manifest_present')}",
+                  f"- Raster: `{lc.get('raster_path')}` size {ins.get('size_px')}, bands {ins.get('bands')}, "
+                  f"Byte={ins.get('data_type_gdt') == 1}, nodata {ins.get('nodata')}, pixel {ins.get('pixel_size_m')} m, "
+                  f"CRS {ins.get('crs_name')}",
+                  f"- AOI coverage (rasterized AOI mask @10 m): footprint {ins.get('footprint_fraction')}, "
+                  f"valid-data {ins.get('valid_fraction')} (status {ins.get('coverage_status')}); "
+                  "nodata (source outside coverage) is reported separately from footprint coverage",
+                  f"- Observed class codes (whole raster): {ins.get('observed_classes')}",
+                  "", "Per-class pixel counts / area estimates inside the AOI "
+                     "(raster-derived estimates from pixel counts, not surveyed ground truth):", "",
+                  "| Code | Class | Pixels in AOI | Area km² (est.) |", "|---|---|---|---|"]
+        for row in lc.get("aoi_class_counts") or []:
+            lines.append(f"| {row['code']} | {row['name']} | {row['pixels']} | {row['area_km2_est']} |")
+    else:
+        lines.append("- no canonical land-cover raster present (see landcover_section in scripts/validate.py)")
     lines += ["", "## Roads oneway preservation (sample)", "", f"`{road_oneway}`", "",
               "## Warnings", ""] + ([f"- {w}" for w in report["warnings"]] or ["- none"])
     lines += ["", "## Errors", ""] + ([f"- {e}" for e in errors] or ["- none"])

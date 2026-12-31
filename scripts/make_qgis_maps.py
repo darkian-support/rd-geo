@@ -9,13 +9,15 @@ Exports (PNG, A3 landscape @200dpi) in qgis/exports/:
   02_central_greater_harare.png - Harare Province extent: imagery + roads + buildings + POIs
   03_corridor_map.png       - whole AOI, road hierarchy emphasis on hillshade base
   04_coverage_data_quality.png - AOI + imagery footprint + SRTM valid-area + settlement anchors
+  05_landcover_overview.png   - ESA WorldCover 2021 v200 land cover (categorical) + settlements/roads/AOI
+                               (Ticket 003; only when the land-cover raster exists)
 Every layout carries title, legend, scale bar, north indicator, CRS and attribution
 (OSM ODbL; BGS CC BY 4.0 record; SRTM public domain; Sentinel-2 Copernicus notice).
 """
 import json, os, sys
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, "/usr/lib/python3/dist-packages")
-from qgis.core import (QgsApplication, QgsProject, QgsVectorLayer, QgsRasterLayer,
+from qgis.core import (QgsApplication, QgsProject, QgsVectorLayer, QgsRasterLayer, QgsPalettedRasterRenderer,
                        QgsCategorizedSymbolRenderer, QgsRendererCategory, QgsSymbol, QgsLineSymbol, QgsFillSymbol,
                        QgsLayout, QgsPrintLayout, QgsLayoutItemPage, QgsLayoutItemMap, QgsLayoutItemLabel, QgsLayoutItemScaleBar,
                        QgsLayoutItemLegend, QgsLayoutItemPicture,
@@ -35,6 +37,10 @@ ELEV = os.path.join(DER, "elevation_srtm_aoi.tif")
 HILL = os.path.join(DER, "hillshade_srtm_aoi.tif")
 IMG = os.path.join(DER, "imagery_sentinel2_harare10m_rgb8.tif")
 IMG50 = os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb8.tif")
+from landcover import LEGEND as LC_LEGEND, OUTPUT_NAME as LC_OUTPUT  # noqa: E402 (Ticket 003)
+LC = os.path.join(DER, LC_OUTPUT)
+ATTR_LC = ("Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel "
+           "data (2021) processed by ESA WorldCover consortium (ESA WorldCover 10 m 2021 v200, CC BY 4.0)")
 EXPORTS = os.path.join(ROOT, "qgis/exports"); os.makedirs(EXPORTS, exist_ok=True)
 ATTR = ("Data: © OpenStreetMap contributors (ODbL 1.0), Geofabrik snapshot 2026-12-30 • "
         "Elevation: SRTM (public domain, NASA) via BGS Zimbabwe Open GIS Data (Zenodo 10.5281/zenodo.17425387, CC BY 4.0) • "
@@ -59,6 +65,7 @@ add_ras(ELEV, "elevation", "Elevation SRTM 30 m")
 add_ras(HILL, "hillshade", "Hillshade SRTM")
 add_ras(IMG, "imagery", "Sentinel-2 Harare 10 m RGB (40 m overview)")
 if os.path.exists(IMG50): add_ras(IMG50, "imagery50", "Sentinel-2 Zimbabwe 50 m RGB (gap-fill context)")
+if os.path.exists(LC): add_ras(LC, "landcover", "Land cover ESA WorldCover 2021")
 add_vec("landuse_natural", "landuse_natural")
 add_vec("hydro_water_bodies", "hydro_water_bodies")
 add_vec("hydro_waterways", "hydro_waterways")
@@ -97,6 +104,18 @@ LAYERS["buildings"].setRenderer(QgsCategorizedSymbolRenderer("building", [QgsRen
 LAYERS["hydro_water_bodies"].setRenderer(QgsCategorizedSymbolRenderer("natural", [QgsRendererCategory("", sym_fill((120, 180, 230), (60, 110, 170), 0.15), "water bodies")]))
 LAYERS["hydro_waterways"].setRenderer(QgsCategorizedSymbolRenderer("waterway", [QgsRendererCategory("", sym_line((80, 140, 210), 0.2), "waterways")]))
 LAYERS["landuse_natural"].setOpacity(0.55)
+# Ticket 003: categorical land cover, paletted by publisher legend (PUM V2.0 Table 3
+# RGBs), NoData transparent. Toggleable independently via the layer tree.
+if "landcover" in LAYERS:
+    lc_layer = LAYERS["landcover"]
+    lc_classes = [QgsPalettedRasterRenderer.Class(c["code"], QColor(c["rgb"][0], c["rgb"][1], c["rgb"][2], 255),
+                                                  f'{c["code"]} {c["name"]}') for c in LC_LEGEND]
+    lc_renderer = QgsPalettedRasterRenderer(lc_layer.dataProvider(), 1, lc_classes)
+    lc_renderer.setNodataColor(QColor(0, 0, 0, 0))
+    lc_layer.setRenderer(lc_renderer)
+    styles_dir = os.path.join(ROOT, "qgis/styles"); os.makedirs(styles_dir, exist_ok=True)
+    lc_layer.saveNamedStyle(os.path.join(styles_dir, "landcover_esa_worldcover_2021_v200.qml"))
+    print("landcover style saved to qgis/styles/landcover_esa_worldcover_2021_v200.qml")
 LAYERS["admin_boundaries"].setRenderer(QgsCategorizedSymbolRenderer("name", [QgsRendererCategory("", sym_fill((0, 0, 0, 10), (80, 80, 80), 0.35), "administrative boundaries")]))
 LAYERS["aoi_project_v1"].setRenderer(QgsCategorizedSymbolRenderer("aoi_id", [QgsRendererCategory("", sym_fill((0, 0, 0, 0), (220, 20, 20), 0.6), "Project AOI v1")]))
 
@@ -132,7 +151,7 @@ def aoi_rect():
     return g.boundingBox()
 
 _layout_refs = []
-def make_layout(name, title, subtitle, extent, layer_keys, legend_keys):
+def make_layout(name, title, subtitle, extent, layer_keys, legend_keys, attr_text=None):
     lay = QgsPrintLayout(proj)
     _layout_refs.append(lay)  # prevent GC deletion after manager ownership transfer
     lay.setObjectName(name); lay.setName(name)
@@ -154,7 +173,7 @@ def make_layout(name, title, subtitle, extent, layer_keys, legend_keys):
         it.adjustSizeToText(); it.setPos(x, y); lay.addLayoutItem(it); return it
     label(title, 8, 4, 16, True)
     label(subtitle, 8, 14, 9)
-    label(ATTR, 8, 270, 6)
+    label(attr_text or ATTR, 8, 270, 6)
     label(CRS_LABEL, 8, 286, 6)
     # north arrow (text fallback if svg missing)
     arrow_path = "/usr/share/qgis/svg/arrows/NorthArrow_02.svg"
@@ -202,11 +221,22 @@ cov = make_layout("04_coverage_data_quality", "Coverage / data quality",
     "AOI vs Sentinel-2 Harare tile (40 m overview raster extent) • SRTM elevation extent • settlement anchors — see VALIDATION_REPORT.md for valid-pixel sampling",
     aoi_ext, ["aoi_project_v1", "settlements_places", "imagery", "imagery50", "elevation"],
     ["elevation", "imagery", "settlements_places", "aoi_project_v1"])
+if "landcover" in LAYERS:
+    lcover = make_layout("05_landcover_overview", "Greater Harare — land cover overview",
+        "ESA WorldCover 10 m 2021 v200 categorical classes • settlements • project AOI",
+        aoi_ext, ["aoi_project_v1", "settlements_places", "landcover"],
+        ["landcover", "settlements_places", "aoi_project_v1"],
+        attr_text=("Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed\n"
+                   "by ESA WorldCover consortium (ESA WorldCover 10 m 2021 v200, CC BY 4.0) • Settlements: © OpenStreetMap contributors (ODbL 1.0)"))
+else:
+    print("landcover raster absent - skipping 05_landcover_overview layout")
 
 # layer tree order/groups in main project
 root = proj.layerTreeRoot()
 for key in ["aoi_project_v1", "settlements_places", "pois", "buildings", "transport_roads", "transport_railways",
-            "hydro_waterways", "hydro_water_bodies", "landuse_natural", "admin_boundaries", "imagery", "hillshade", "elevation"]:
+            "hydro_waterways", "hydro_water_bodies", "landuse_natural", "admin_boundaries", "imagery", "hillshade", "elevation",
+            "landcover"]:
+    if key not in LAYERS: continue
     node = root.findLayer(LAYERS[key].id())
     if node: root.insertChildNode(0, node.clone()) if False else None
 os.makedirs(os.path.join(ROOT, "qgis"), exist_ok=True)

@@ -35,6 +35,16 @@ fi
 python3 scripts/build_aoi.py
 python3 scripts/extract_osm_canonical.py
 python3 scripts/build_rasters.py
+# Ticket 003 land cover: restored bundle is verified and used as-is; only a
+# first-acquisition run (no manifest yet) downloads from the publisher.
+if [ -f data/landcover-source-manifest.json ]; then
+  python3 scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json
+else
+  python3 scripts/fetch_landcover.py
+  python3 scripts/build_landcover_bundle_manifest.py
+  python3 scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json
+fi
+python3 scripts/build_landcover.py
 python3 scripts/compare_bgs_osm.py
 python3 scripts/validate.py
 QT_QPA_PLATFORM=offscreen python3 scripts/make_qgis_maps.py

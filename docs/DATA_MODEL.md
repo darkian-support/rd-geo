@@ -30,8 +30,9 @@ Rasters in `data/derived/` (`scripts/build_rasters.py`, metric CRS):
 | `imagery_sentinel2_harare10m_aoi.tif` | 9625×6591 | 10 m | Bands Red(B4)/Green(B3)/Blue(B2)/NIR(B8) UInt16, nearest-neighbour warp from EPSG:32735; **77.1 % of AOI samples valid** (Harare tile footprint; fringes documented) |
 | `imagery_sentinel2_harare10m_rgb8.tif` | 2406×1648 | 40 m | 8-bit RGB display overview (DN 100–2500 → 0–255) for projects/exports; not an analytical product |
 | `imagery_sentinel2_zimbabwe50m_rgb8.tif` | 1925×1318 | 50 m | National 50 m RGB gap-fill context under the 10 m layer (full BGS archive downloaded + MD5-verified, entry extracted locally); AOI valid fraction 1.000; coarse context only, never presented as 10 m detail |
+| `landcover_esa_worldcover_2021_v200_aoi.tif` | 9625×6591 | 10 m | **Ticket 003 canonical land cover:** ESA WorldCover 10 m 2021 v200 (CC BY 4.0), uint8 categorical codes preserved, NoData 0, nearest-neighbour warp from EPSG:4326 1/12000° tiles S18E030+S21E030, COG (DEFLATE, nearest overviews); AOI footprint 1.0000 and valid-data 1.0000 (rasterized AOI mask); 8 classes observed in AOI (10,20,30,40,50,60,80,90). Metadata in `data/derived/landcover_info.json` (+ merged `landcover` entry in `raster_info.json`); per-class areas are raster-derived estimates, not ground truth. Source bundle: `data/landcover-source-manifest.json` (`rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a`) |
 
-Land-cover raster: **not produced** (no licence-verified source in candidate set; OSM land-use vectors delivered instead — see `docs/SOURCES.md`).
+Land-cover raster was not produced in Ticket 001 (no licence-verified source then); Ticket 003 adds the row above from Source 004 (`docs/SOURCES.md`). The OSM `landuse_natural` vector layer above is a separate thematic view and is not merged with, or replaced by, the raster. No simplified presentation classification is published — the canonical raster retains publisher codes; QGIS styling colours (not recodes) them.
 
 ## Data integrity
 
@@ -51,8 +52,8 @@ Every vector layer and raster declares its CRS: the named custom metric TM **`RD
 
 ## Output packaging
 
-- Manifest: `data/manifest.json` (+ `data/bgs_file_manifest.json` entry inventory) and `data/source-bundle-manifest.json` (Ticket 002 preserved-bundle manifest; restore via GitHub artifact `red-dust-source-bundle`, see `docs/SOURCE_BUNDLE.md`).
-- Attribution/licence on layers (`canon_source_id`, `src_snapshot`) and exported maps (OSM ODbL; SRTM public domain; Copernicus notice; BGS/Zenodo CC BY record with component terms).
-- Validation: `docs/reports/VALIDATION_REPORT.md` (+ `data/derived/validation.json`).
-- QGIS project: `qgis/greater_harare.qgs` (relative `../data/derived/...` datasources) with 4 layouts; exports in `qgis/exports/`.
+- Manifest: `data/manifest.json` (+ `data/bgs_file_manifest.json` entry inventory), `data/source-bundle-manifest.json` (Ticket 002 preserved-bundle manifest; restore via GitHub artifact `red-dust-source-bundle`, see `docs/SOURCE_BUNDLE.md`) and `data/landcover-source-manifest.json` (Ticket 003, separate artifact `red-dust-landcover-source-bundle`, see `docs/LANDCOVER_SOURCE_BUNDLE.md`).
+- Attribution/licence on layers (`canon_source_id`, `src_snapshot`; land-cover raster metadata tags) and exported maps (OSM ODbL; SRTM public domain; Copernicus notice; BGS/Zenodo CC BY record with component terms; ESA WorldCover 2021 CC BY 4.0 attribution on layout 05).
+- Validation: `docs/reports/VALIDATION_REPORT.md` (+ `data/derived/validation.json`), including the Ticket 003 land-cover section (bundle, CRS/type/nodata, observed classes, footprint vs valid coverage, per-class AOI estimates); land-cover detail in `docs/reports/LANDCOVER_REPORT.md`.
+- QGIS project: `qgis/greater_harare.qgs` (relative `../data/derived/...` datasources) with 5 layouts (01–04 preserved from Tickets 001/002, 05 land-cover overview added in Ticket 003); exports in `qgis/exports/`. Land-cover style: paletted publisher legend, saved at `qgis/styles/landcover_esa_worldcover_2021_v200.qml`.
 - Reproduction: `scripts/run_all.sh` (see README).

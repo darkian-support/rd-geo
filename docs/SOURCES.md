@@ -48,15 +48,36 @@ Both pinned files were reacquired byte-for-byte and re-verified before preservat
 - Headless probes on 2026-12-31 returned a Cloudflare "Just a moment…" JS challenge (size 4902) and, on repeat probe via `scripts/fetch_sources.py`, HTTP 403. No catalogue, dataset page or licence could be read without a browser/interactive flow, and no endpoints were guessed and no access control bypassed.
 - Consequence: no authoritative Zimbabwean administrative-boundary dataset was obtained from this source. The project AOI therefore uses OSM administrative boundaries + settlement/corridor rules and is explicitly labelled a **project AOI**, not an official boundary (see `docs/GEOGRAPHIC_SCOPE.md`). Status remains `UNVERIFIED` until a dataset page and licence can be inspected.
 
+## Source 004 — ESA WorldCover 10 m 2021 v200 — APPROVED (canonical land-cover source, Ticket 003)
+
+Verified 2026-12-31 from primary publisher sources (bucket PUM PDF, Zenodo record API, embedded tile metadata, Planetary Computer STAC cross-check):
+
+- Publisher: European Space Agency (ESA WorldCover consortium). Product: ESA WorldCover 10 m 2021 v200, reference period 2021-01-01…2021-12-31 (Sentinel-1/2 observations for 2021), DOI 10.5281/zenodo.7254221 (Zenodo record 7254221, published 2022-10-28). Supersedes the 2020 v100 product.
+- Acquired tiles (publisher S3 bucket `esa-worldcover`, unauthenticated, resumable download; preserved unchanged in gitignored `data/raw/landcover/`):
+  - `ESA_WorldCover_10m_2021_v200_S18E030_Map.tif` — 167,873,915 B, SHA-256 `904b6e51…f4bb` (local), HTTP Last-Modified 2022-10-26.
+  - `ESA_WorldCover_10m_2021_v200_S21E030_Map.tif` — 185,331,883 B, SHA-256 `90e57700…f5c9`, HTTP Last-Modified 2022-10-26.
+  - Plus `WorldCover_PUM_V2.0.pdf` and `esa_worldcover_grid.geojson` as provenance metadata. No publisher checksum is published per S3 tile (only Zenodo macrotiles); S3 ETags are multipart HTTP metadata, not checksums. Full record: `data/landcover_acquisition.json`, `data/landcover-source-manifest.json` (bundle `rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a`).
+- Native facts (PUM V2.0 + embedded tile metadata, cross-checked by `scripts/build_landcover_bundle_manifest.py`): EPSG:4326 COG, 3×3° `ll_tile` cells of 36000×36000 px, grid 1/12000° (~10 m; ≈9.3×8.8 m at AOI latitude), uint8 palette, NoData 0, 11 classes (10 tree cover, 20 shrubland, 30 grassland, 40 cropland, 50 built-up, 60 bare/sparse vegetation, 70 snow and ice, 80 permanent water bodies, 90 herbaceous wetland, 95 mangroves, 100 moss and lichen).
+- AOI coverage: tiles S18E030 + S21E030 selected from the publisher grid against AOI v1 bounds; canonical raster footprint and valid-data coverage both 1.0000.
+- Licence: **CC BY 4.0** (PUM V2.0 §5.1; Zenodo `cc-by-4.0`; embedded `license=CC-BY 4.0`). Attribution required on maps/products: “© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium”. Citation: Zanaga et al. 2022, doi:10.5281/zenodo.7254221.
+- Limitations: reference year 2021 (predates 2025 imagery / 2026 OSM); global classification confusions per PUM §4. Areas derived from pixel counts are estimates, not ground truth.
+- Status: `APPROVED`. Separate bundle lifecycle: `docs/LANDCOVER_SOURCE_BUNDLE.md`; evidence: `docs/reports/LANDCOVER_REPORT.md`.
+
+## Evaluated and rejected as canonical land cover (Ticket 003 audit)
+
+- **Google/WRI Dynamic World V1** — 10 m per-scene land cover (2015–present), CC BY 4.0 per the Earth Engine Data Catalog page (fetched directly). Rejected for this run: canonical access is the authenticated Google Earth Engine asset (`GOOGLE/DYNAMICWORLD_V1`); no unauthenticated headless route was found (Planetary Computer STAC probed: no `dynamic-world` collection, 404; Earth Search: 404), and interactive authentication is prohibited. A per-scene time series would also need a compositing/reference-date decision. Status: licence verified, **access UNVERIFIED headlessly — not used**.
+- **Copernicus Global Land Cover (CGLS)** — CLMS Global/Dynamic Land Cover family exists (site probed directly). Rejected: the CGLS catalogue host (`catalogue.cgls.copernicus.eu`) did not resolve from the runner, the Copernicus Data Space STAC collection list contains no land-cover collection, and no unauthenticated tile endpoint could be verified; nominal LC100-class resolution is coarser than WorldCover in any case. Product licence/legend therefore **UNVERIFIED** in this run — not used.
+- **Zimbabwe Geoportal land cover** — re-probed 2026-12-31: HTTP 403 Cloudflare challenge (as in Tickets 001/002). No dataset page or licence readable headlessly. **UNVERIFIED — not used.**
+
 ## Not acquired (documented decisions)
 
-- Standalone raster land-cover product: no licence-verified source in the candidate set; OSM `landuse`/`natural` polygons are delivered as the land-use/natural layer instead. Not fabricated.
+- Raster land-cover product from Dynamic World / Copernicus CGLS / Zimbabwe Geoportal: rejected/unverified above; ESA WorldCover (Source 004) is the canonical raster instead. OSM `landuse`/`natural` polygons remain a separate vector layer and are not merged with the raster.
 - BGS `Zimbabwe_OSM_tiles.mbtiles` and example QGIS project: inventoried, not used as canonical inputs (vector source of truth is the pinned Geofabrik snapshot above).
 
 ## Approval states
 
-- `APPROVED` — licence, provenance, coverage and technical suitability verified (Source 002).
+- `APPROVED` — licence, provenance, coverage and technical suitability verified (Sources 002, 004).
 - `APPROVED_WITH_COMPONENT_TERMS` — verified record, but component licences apply separately (Source 001).
-- `UNVERIFIED` — information could not be established (Source 003).
+- `UNVERIFIED` — information could not be established (Source 003; Dynamic World access and Copernicus CGLS access in Ticket 003).
 
-Every acquired file's provenance (URL, version, timestamps, size, checksum, licence, attribution) is machine-readable in `data/manifest.json` with the full BGS entry inventory in `data/bgs_file_manifest.json`.
+Every acquired file's provenance (URL, version, timestamps, size, checksum, licence, attribution) is machine-readable in `data/manifest.json` with the full BGS entry inventory in `data/bgs_file_manifest.json`; land-cover provenance is machine-readable in `data/landcover-source-manifest.json` (+ `data/landcover_acquisition.json`).

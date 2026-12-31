@@ -61,6 +61,27 @@ Checked directly in `gpkg_spatial_ref_sys` / `gpkg_contents` / `gpkg_geometry_co
 | imagery10m | [9625, 6591] | [10.0, 10.0] | 0.771 |
 | imagery_rgb8_40m | [2406, 1648] | [40.0, 40.0] | 0.772 |
 | imagery50m_gapfill | [1925, 1318] | [50.0, 50.0] | 1.000 |
+| landcover | [9625, 6591] | [10.0, 10.0] | 1.000 |
+
+## Land cover (ESA WorldCover 10 m 2021 v200)
+
+- Source bundle: `rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a` (ESA WorldCover 10 m 2021 v200, licence CC BY 4.0); manifest present: True
+- Raster: `data/derived/landcover_esa_worldcover_2021_v200_aoi.tif` size [9625, 6591], bands 1, Byte=True, nodata 0.0, pixel [10.0, 10.0] m, CRS RD_GreaterHarare_TM_v1
+- AOI coverage (rasterized AOI mask @10 m): footprint 1.0, valid-data 1.0 (status ok); nodata (source outside coverage) is reported separately from footprint coverage
+- Observed class codes (whole raster): [10, 20, 30, 40, 50, 60, 80, 90]
+
+Per-class pixel counts / area estimates inside the AOI (raster-derived estimates from pixel counts, not surveyed ground truth):
+
+| Code | Class | Pixels in AOI | Area km² (est.) |
+|---|---|---|---|
+| 10 | Tree cover | 4870247 | 487.0247 |
+| 20 | Shrubland | 2874408 | 287.4408 |
+| 30 | Grassland | 8469987 | 846.9987 |
+| 40 | Cropland | 7481817 | 748.1817 |
+| 50 | Built-up | 3504691 | 350.4691 |
+| 60 | Bare / sparse vegetation | 149808 | 14.9808 |
+| 80 | Permanent water bodies | 391098 | 39.1098 |
+| 90 | Herbaceous wetland | 62776 | 6.2776 |
 
 ## Roads oneway preservation (sample)
 

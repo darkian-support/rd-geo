@@ -95,3 +95,10 @@ contents into the repository root and run the verifier above, then
 First bundle-producing run: once the Ticket 002 source-acquisition run
 succeeds and uploads `red-dust-source-bundle`, use **its run ID** as the
 required `source_bundle_run_id` input for every later processing ticket.
+
+The ESA WorldCover land-cover tiles (Ticket 003) are deliberately **not**
+part of this bundle; they have their own separate artifact
+`red-dust-landcover-source-bundle` with manifest
+`data/landcover-source-manifest.json` — see
+`docs/LANDCOVER_SOURCE_BUNDLE.md` (restored via the optional
+`landcover_bundle_run_id` workflow input).

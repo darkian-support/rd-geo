@@ -11,6 +11,11 @@ on:
         description: Successful Geographic Source Acquisition run ID containing red-dust-source-bundle
         required: true
         type: string
+      landcover_bundle_run_id:
+        description: Optional run ID containing red-dust-landcover-source-bundle (omit for first land-cover acquisition run)
+        required: false
+        default: ''
+        type: string
       model:
         description: OpenCode model identifier
         required: true
@@ -97,6 +102,59 @@ jobs:
             echo "## Source bundle consumed"
             echo "- source_bundle_run_id: ${{ steps.source.outputs.run_id }}"
             echo "- artifact_name: red-dust-source-bundle"
+            echo "- bundle_id: $BUNDLE_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate landcover bundle run ID (only when supplied)
+        if: inputs.landcover_bundle_run_id != ''
+        id: landcover
+        shell: bash
+        env:
+          LANDCOVER_RUN_ID: ${{ inputs.landcover_bundle_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$LANDCOVER_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::landcover_bundle_run_id must be numeric when supplied"; exit 1; }
+          echo "run_id=$LANDCOVER_RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download exact landcover bundle
+        if: inputs.landcover_bundle_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: red-dust-landcover-source-bundle
+          run-id: ${{ steps.landcover.outputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: data/landcover-bundle-download
+
+      - name: Restore and verify landcover bundle
+        if: inputs.landcover_bundle_run_id != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s data/landcover-bundle-download/data/landcover-source-manifest.json
+          mkdir -p data/raw/landcover
+          cp -a data/landcover-bundle-download/data/raw/landcover/. data/raw/landcover/
+          cp data/landcover-bundle-download/data/landcover-source-manifest.json data/landcover-source-manifest.json
+          cp data/landcover-bundle-download/data/landcover_acquisition.json data/landcover_acquisition.json
+          python scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json
+          BUNDLE_ID=$(python3 -c "import json; print(json.load(open('data/landcover-source-manifest.json'))['bundle_id'])")
+          python3 - <<PYEOF
+          import json, datetime
+          rec = {
+            "landcover_bundle_run_id": "${{ steps.landcover.outputs.run_id }}",
+            "artifact_name": "red-dust-landcover-source-bundle",
+            "bundle_id": "$BUNDLE_ID",
+            "verified_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "manifest": "data/landcover-source-manifest.json",
+            "restored_to": ["data/raw/landcover/"],
+          }
+          json.dump(rec, open("data/landcover_bundle_consumption.json", "w"), indent=1)
+          PYEOF
+          echo "Verified landcover bundle run ID: ${{ steps.landcover.outputs.run_id }} bundle_id=$BUNDLE_ID"
+          {
+            echo "## Land-cover source bundle consumed"
+            echo "- landcover_bundle_run_id: ${{ steps.landcover.outputs.run_id }}"
+            echo "- artifact_name: red-dust-landcover-source-bundle"
             echo "- bundle_id: $BUNDLE_ID"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -199,6 +257,10 @@ jobs:
           - Do NOT re-download the BGS Zenodo archive or the Geofabrik PBF; there is no fallback. Use the restored files at `data/raw/zimbabwe_open_gis_data.zip` and `data/raw/zimbabwe-261230.osm.pbf`. Extract only specific entries you need.
           - Record the consumed bundle (run ID, artifact name, bundle_id from `data/source_bundle_consumption.json`) in your processing report.
 
+          LANDCOVER SOURCE BUNDLE (OPTIONAL, Ticket 003)
+          - If input `landcover_bundle_run_id` was supplied, the workflow downloaded artifact `red-dust-landcover-source-bundle` from that exact run, restored it to `data/raw/landcover/`, verified `data/landcover-source-manifest.json` with `scripts/verify_landcover_bundle.py`, and recorded consumption in `data/landcover_bundle_consumption.json`. Use those restored files; do not re-download a different version (fail closed already happened if missing/invalid).
+          - If it was omitted, this is a first land-cover acquisition run: acquire the selected product per the ticket, create the separate land-cover manifest, and the workflow will upload `red-dust-landcover-source-bundle` afterwards. Later tickets pass the producing run ID (reported in the workflow summary) as `landcover_bundle_run_id`; never hardcode a run ID in repository files.
+
           EXECUTION
           1. Inspect environment capacity and available GIS tooling.
           2. Define and validate the wide AOI.
@@ -261,6 +323,44 @@ jobs:
       - name: Remove temporary OpenCode configuration
         if: always()
         run: rm -f opencode.jsonc
+
+      - name: Verify landcover bundle for artifact upload
+        if: steps.agent.outcome == 'success'
+        id: landcover_upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s data/landcover-source-manifest.json ]; then
+            python scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json
+            BUNDLE_ID=$(python3 -c "import json; print(json.load(open('data/landcover-source-manifest.json'))['bundle_id'])")
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Land-cover source bundle artifact"
+              echo "- artifact_name: red-dust-landcover-source-bundle"
+              echo "- bundle_id: $BUNDLE_ID"
+              echo "- producing_run_id: ${{ github.run_id }}"
+              echo "Later processing tickets pass this run ID as landcover_bundle_run_id."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No land-cover manifest present; skipping landcover bundle upload."
+          fi
+
+      - name: Upload landcover source bundle
+        if: steps.agent.outcome == 'success' && steps.landcover_upload.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-landcover-source-bundle
+          path: |
+            data/raw/landcover/**
+            data/landcover-source-manifest.json
+            data/landcover_acquisition.json
+            docs/LANDCOVER_SOURCE_BUNDLE.md
+            docs/SOURCES.md
+            scripts/verify_landcover_bundle.py
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
 
       - name: Upload lightweight map products and reports
         if: always()

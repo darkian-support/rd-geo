@@ -88,3 +88,15 @@ bash scripts/run_all.sh            # verifies the bundle, then extracts needed B
 Raw inputs live in `data/raw/`, derived products in `data/derived/` (both gitignored); tracked lightweight artefacts are the AOI GeoJSON, manifests, docs, scripts, QGIS project and PNG exports.
 
 Ticket 002 (2026-12-31): the pinned BGS archive and dated Geofabrik PBF were reacquired, MD5/SHA-256-verified and preserved in a source bundle (`data/source-bundle-manifest.json`, deterministic bundle ID `rd-source-16b6e7d235af4ac68ad0ad6eb1131d41`; GitHub artifact `red-dust-source-bundle`, 90-day retention — see `docs/SOURCE_BUNDLE.md`). The ordinary ticket runner (`.github/workflows/opencode.yml`) now requires a `source_bundle_run_id` input, restores that exact artifact to `data/raw/` and verifies it before the agent starts (no re-download fallback). The reported GeoPackage CRS `unknown` defect was diagnosed as a nameless-but-valid SRS definition plus a validator that only printed `GetName()`; the pipeline now writes the named CRS `RD_GreaterHarare_TM_v1` (same parameters) and validation inspects the GeoPackage SQLite metadata tables directly. Evidence: `docs/reports/SOURCE_BUNDLE_REPORT.md`.
+
+Ticket 003 (2026-12-31): regional land cover added from **ESA WorldCover 10 m 2021 v200** (CC BY 4.0; publisher tiles S18E030+S21E030 acquired unchanged into `data/raw/landcover/`, SHA-256-verified, bundle `rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a` in `data/landcover-source-manifest.json` — separate artifact `red-dust-landcover-source-bundle`, see `docs/LANDCOVER_SOURCE_BUNDLE.md`). Canonical raster `data/derived/landcover_esa_worldcover_2021_v200_aoi.tif` (10 m, uint8 publisher codes, NoData 0, nearest-neighbour, metric CRS) covers the complete AOI (footprint 1.0000, valid-data 1.0000); Dynamic World (authenticated Earth Engine access), Copernicus CGLS (no verified headless access) and the Zimbabwe Geoportal (403 headless) were evaluated and rejected/unverified with evidence. QGIS layout 05 (`05_landcover_overview.png`) added, layouts 01–04 preserved. Validation: 0 errors (2 pre-existing imagery warnings), 37/37 tests pass. The processing workflow accepts an optional `landcover_bundle_run_id` to restore+verify that exact artifact fail-closed, and uploads it after a successful run. Evidence: `docs/reports/LANDCOVER_REPORT.md`.
+
+Reproduce land cover from a restored bundle (no re-download):
+
+```bash
+python3 scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json
+python3 scripts/build_landcover.py     # canonical raster + landcover_info.json
+python3 scripts/validate.py            # includes land-cover bundle/raster/coverage checks
+python3 -m unittest discover -s tests -v
+QT_QPA_PLATFORM=offscreen python3 scripts/make_qgis_maps.py   # QGIS project + exports incl. 05
+```

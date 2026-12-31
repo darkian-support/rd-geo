@@ -80,7 +80,7 @@ def main():
         outputBounds=[float(te4326[0]), float(te4326[1]), float(te4326[2]), float(te4326[3])],
         outputBoundsSRS="EPSG:4326",
         xRes=10, yRes=10, resampleAlg="near", srcNodata=NODATA, dstNodata=NODATA))
-    warped.GetRasterBand(1).SetDescription("ESA WorldCover 10m 2021 v200 land cover code (uint8)")
+    warped.GetRasterBand(1).SetDescription("Land cover class")
     warped.SetMetadataItem("landcover_product", man["product"]["name"])
     warped.SetMetadataItem("landcover_licence", man["product"]["licence"])
     warped.SetMetadataItem("landcover_attribution", man["product"]["attribution"])
