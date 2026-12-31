@@ -1,0 +1,192 @@
+name: Geographic Source Acquisition
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: OpenCode model identifier
+        required: true
+        default: opencode/muse-ember-1.1-free
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: geodata-source-acquisition-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  acquire-and-preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Inspect runner capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          free -h
+          nproc
+
+      - name: Install OpenCode
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/v2/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
+
+      - name: Disable browser research
+        shell: bash
+        run: |
+          cat > opencode.jsonc <<'EOF'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "websearch": false
+          }
+          EOF
+
+      - name: Execute source preservation ticket and publish checkpoints
+        id: agent
+        continue-on-error: true
+        timeout-minutes: 345
+        shell: bash
+        env:
+          MODEL: ${{ inputs.model }}
+          GH_TOKEN: ${{ secrets.OPENCODE_PUSH_TOKEN }}
+        run: |
+          set -uo pipefail
+          LOG_DIR="$RUNNER_TEMP/geodata-source-logs"
+          mkdir -p "$LOG_DIR"
+          LOG_FILE="$LOG_DIR/opencode.log"
+          PUSH_LOCK="$RUNNER_TEMP/geodata-source-push.lock"
+          : > "$LOG_FILE"
+          TICKET_PATH="tickets/002-preserve-source-bundle-and-repair-crs.md"
+
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::OPENCODE_PUSH_TOKEN is not configured."
+            exit 1
+          fi
+          test -s "$TICKET_PATH"
+
+          push_head() {
+            (
+              flock -w 20 9 || exit 1
+              for attempt in 1 2 3; do
+                if git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin "HEAD:$GITHUB_REF_NAME"; then return 0; fi
+                sleep 5
+              done
+              return 1
+            ) 9>"$PUSH_LOCK"
+          }
+          commit_worktree() {
+            rm -f opencode.jsonc
+            if [[ -n "$(git status --porcelain)" ]]; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add -A
+              if ! git diff --cached --quiet; then git commit -m "chore: checkpoint preserve-source-bundle-and-repair-crs" || return 1; fi
+            fi
+          }
+
+          cat > "$RUNNER_TEMP/geodata-source-agent-prompt.md" <<'PROMPT'
+          Execute tickets/002-preserve-source-bundle-and-repair-crs.md as the complete task authority.
+          Read README.md, docs/, Ticket 001, acquisition/validation reports, manifests, and all relevant scripts first.
+          This is an execution task, not an investigation-only task. Reacquire the exact pinned BGS ZIP and Geofabrik PBF, verify them, preserve them in data/raw, implement the source-bundle manifest/verifier, diagnose and repair or disprove the reported GeoPackage CRS defect, update the ordinary ticket runner to consume a specified source workflow artifact run ID, and add regression tests.
+          No browser, web search or MCP research. Direct HTTP/API downloads using recorded source URLs are permitted. Never bypass access controls. Check free disk before downloading and use resumable transfers. Do not extract the full archive unnecessarily.
+          Never commit raw source files, large rasters, GeoPackages or generated GIS data. Keep raw inputs ignored by Git. Do not invent checksums, provenance, licence conclusions, test results or successful artifact publication.
+          Do not push directly. Create coherent local checkpoint commits; this workflow publishes HEAD every three minutes and at completion. If interrupted, preserve partial work and report exact remaining acceptance criteria.
+          The source artifact must contain the actual original source files, not only metadata. Keep it separate from derived map artifacts.
+          PROMPT
+
+          PUBLISHER_PID=""
+          AGENT_PID=""
+          SHUTTING_DOWN=0
+          shutdown_handler() {
+            local sig="$1"
+            [[ "$SHUTTING_DOWN" -eq 1 ]] && return
+            SHUTTING_DOWN=1
+            echo "Received $sig; attempting emergency checkpoint." | tee -a "$LOG_FILE"
+            [[ -n "$AGENT_PID" ]] && kill "$AGENT_PID" 2>/dev/null || true
+            [[ -n "$AGENT_PID" ]] && wait "$AGENT_PID" 2>/dev/null || true
+            [[ -n "$PUBLISHER_PID" ]] && kill "$PUBLISHER_PID" 2>/dev/null || true
+            [[ -n "$PUBLISHER_PID" ]] && wait "$PUBLISHER_PID" 2>/dev/null || true
+            commit_worktree || true
+            push_head || true
+            [[ "$sig" == "TERM" ]] && exit 143 || exit 130
+          }
+          trap 'shutdown_handler TERM' TERM
+          trap 'shutdown_handler INT' INT
+
+          (while true; do sleep 180; push_head >> "$LOG_FILE" 2>&1 || true; done) &
+          PUBLISHER_PID=$!
+          opencode run --standalone --auto --model "$MODEL" "$(cat "$RUNNER_TEMP/geodata-source-agent-prompt.md")" > >(tee -a "$LOG_FILE") 2>&1 &
+          AGENT_PID=$!
+          wait "$AGENT_PID"
+          AGENT_EXIT=$?
+          AGENT_PID=""
+          kill "$PUBLISHER_PID" 2>/dev/null || true
+          wait "$PUBLISHER_PID" 2>/dev/null || true
+          PUBLISHER_PID=""
+          commit_worktree || exit 1
+          push_head || exit 1
+          echo "agent_exit_code=$AGENT_EXIT" >> "$GITHUB_OUTPUT"
+          exit "$AGENT_EXIT"
+
+      - name: Remove temporary OpenCode configuration
+        if: always()
+        run: rm -f opencode.jsonc
+
+      - name: Validate source bundle before upload
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s data/source-bundle-manifest.json
+          test -s data/raw/zimbabwe_open_gis_data.zip
+          test -s data/raw/zimbabwe-261230.osm.pbf
+          python scripts/verify_source_bundle.py --root . --manifest data/source-bundle-manifest.json
+
+      - name: Upload reusable source bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-source-bundle
+          path: |
+            data/raw/zimbabwe_open_gis_data.zip
+            data/raw/zimbabwe-261230.osm.pbf
+            data/raw/zenodo_17425387_record.json
+            data/bgs_file_manifest.json
+            data/manifest.json
+            data/source-bundle-manifest.json
+            docs/SOURCES.md
+            docs/SOURCE_BUNDLE.md
+            tool-versions.json
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+      - name: Upload execution logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geodata-source-acquisition-log
+          path: ${{ runner.temp }}/geodata-source-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Report agent outcome
+        if: always()
+        env:
+          OUTCOME: ${{ steps.agent.outcome }}
+          EXIT_CODE: ${{ steps.agent.outputs.agent_exit_code }}
+        run: |
+          echo "OpenCode outcome: $OUTCOME"
+          echo "OpenCode exit: ${EXIT_CODE:-not-recorded}"
+          [[ "$OUTCOME" == "success" ]]
