@@ -144,7 +144,7 @@ jobs:
         run: rm -f opencode.jsonc
 
       - name: Validate source bundle before upload
-        if: always()
+        if: steps.agent.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -154,7 +154,7 @@ jobs:
           python scripts/verify_source_bundle.py --root . --manifest data/source-bundle-manifest.json
 
       - name: Upload reusable source bundle
-        if: success()
+        if: steps.agent.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: red-dust-source-bundle
