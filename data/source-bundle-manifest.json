@@ -1,0 +1,132 @@
+{
+ "schema_version": "1.0.0",
+ "bundle_id": "rd-source-16b6e7d235af4ac68ad0ad6eb1131d41",
+ "bundle_id_algorithm": "sha256(canonical JSON {schema_version, sources:[{source_id, pinned_version, files:[{name,size_bytes,md5,sha256}]}]}) hex, first 32 chars, prefix 'rd-source-'",
+ "created_at_utc": "2026-12-31T17:54:44.401165+00:00",
+ "acquisition_workflow": {
+  "file": ".github/workflows/source-acquisition.yml",
+  "artifact_name": "red-dust-source-bundle",
+  "retention_days": 90,
+  "identity_note": "run-independent: the artifact name and this manifest identify the bundle; downstream runs record the consuming run id separately in data/source_bundle_consumption.json"
+ },
+ "required_source_ids": [
+  "bgs-zimbabwe-open-gis-data-zenodo-17425387",
+  "geofabrik-zimbabwe-osm-pbf"
+ ],
+ "sources": [
+  {
+   "source_id": "bgs-zimbabwe-open-gis-data-zenodo-17425387",
+   "title": "Zimbabwe Open GIS Data",
+   "publisher": "British Geological Survey with Zimbabwe Geological Survey",
+   "licence": "cc-by-4.0",
+   "component_terms": "Archive README.md: SRTM public domain (NASA); Sentinel-2 requires 'Contains modified Copernicus Sentinel data 2025'; OSM data ODbL attributions apply. Collection licence does not override components.",
+   "attributions": [
+    "British Geological Survey / Zimbabwe Geological Survey, Zimbabwe Open GIS Data, Zenodo record 17425387 (CC BY 4.0 record licence)",
+    "Sentinel-2 components: Contains modified Copernicus Sentinel data 2025",
+    "SRTM component: NASA SRTMGL1.003, public domain (cite SRTMGL1.003)",
+    "OSM-derived components in the archive: Contains OpenStreetMap data, openstreetmap.org/copyright (ODbL)"
+   ],
+   "pinned_version": {
+    "zenodo_record_id": 17425387,
+    "doi": "10.5281/zenodo.17425387",
+    "record_version_index": 2,
+    "is_last_version": true,
+    "publication_date": "2025-10-23"
+   },
+   "retrieval_url": "https://zenodo.org/api/records/17425387/files/zimbabwe_open_gis_data.zip/content",
+   "record_url": "https://zenodo.org/records/17425387",
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "6564430f3f60e86791c649362ef39c2a"
+   },
+   "verification": "size and publisher MD5 recomputed from preserved file; SHA-256 recorded in files[]"
+  },
+  {
+   "source_id": "geofabrik-zimbabwe-osm-pbf",
+   "title": "Geofabrik Zimbabwe OpenStreetMap extract",
+   "publisher": "Geofabrik",
+   "licence": "ODbL 1.0 (OpenStreetMap contributors)",
+   "component_terms": "ODbL 1.0; Geofabrik extracts exclude OSM user IDs/changeset IDs.",
+   "attributions": [
+    "\u00a9 OpenStreetMap contributors, see openstreetmap.org/copyright"
+   ],
+   "pinned_version": {
+    "dated_snapshot": "zimbabwe-261230.osm.pbf",
+    "replication_timestamp": "2026-12-30T21:21:26Z",
+    "replication_sequence_number": 3741,
+    "http_last_modified": "Wed, 30 Dec 2026 23:53:50 GMT"
+   },
+   "retrieval_url": "https://download.geofabrik.de/africa/zimbabwe/zimbabwe-261230.osm.pbf",
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "defa78825cf42ffc3e28c6bb6583bca5",
+    "sidecar_url": "https://download.geofabrik.de/africa/zimbabwe/zimbabwe-261230.osm.pbf.md5",
+    "sidecar_recorded_in_manifest": "defa78825cf42ffc3e28c6bb6583bca5  zimbabwe-latest.osm.pbf"
+   },
+   "verification": "size and publisher MD5 (dated sidecar) recomputed from preserved file; SHA-256 recorded in files[]"
+  }
+ ],
+ "files": [
+  {
+   "source_id": "bgs-zimbabwe-open-gis-data-zenodo-17425387",
+   "path": "data/raw/zimbabwe_open_gis_data.zip",
+   "kind": "source",
+   "size_bytes": 6638135411,
+   "sha256": "3e1c154124c540eb6250c66cace2db9b393bc03fdc0c4b4e3711a005a2ba6dc4",
+   "required": true,
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "6564430f3f60e86791c649362ef39c2a"
+   }
+  },
+  {
+   "source_id": "geofabrik-zimbabwe-osm-pbf",
+   "path": "data/raw/zimbabwe-261230.osm.pbf",
+   "kind": "source",
+   "size_bytes": 182821582,
+   "sha256": "2f08e41e90b87ad5607e21095302770e1f1e7f44ef618a14f24b040a3fadb6f5",
+   "required": true,
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "defa78825cf42ffc3e28c6bb6583bca5"
+   }
+  },
+  {
+   "source_id": "bgs-zimbabwe-open-gis-data-zenodo-17425387",
+   "path": "data/raw/zenodo_17425387_record.json",
+   "kind": "metadata",
+   "size_bytes": 4868,
+   "sha256": "28e0034d6923be298c98040b409fb43ece13740df79abccdbffd1a826f5b96c2",
+   "required": true
+  },
+  {
+   "source_id": "bgs-zimbabwe-open-gis-data-zenodo-17425387",
+   "path": "data/bgs_file_manifest.json",
+   "kind": "metadata",
+   "size_bytes": 5983,
+   "sha256": "1695bf9c1bc2e3f9d39d7fb90f6afed1139b37c09fbb17fa4a996f0cad0b55b1",
+   "required": true
+  },
+  {
+   "source_id": "bgs-zimbabwe-open-gis-data-zenodo-17425387",
+   "path": "data/manifest.json",
+   "kind": "metadata",
+   "size_bytes": 3558,
+   "sha256": "aa844cfd79117e25614e9e65f3ab5baa5c742eeafb37a6021574127a0f1e699b",
+   "required": true
+  },
+  {
+   "source_id": "bgs-zimbabwe-open-gis-data-zenodo-17425387",
+   "path": "tool-versions.json",
+   "kind": "metadata",
+   "size_bytes": 608,
+   "sha256": "9c3241bc4da60ab5dab9998dc613cc93c4c25006ba442c07ec42fc6b6264bac6",
+   "required": true
+  }
+ ],
+ "notes": [
+  "Original source files are preserved byte-for-byte; no derived GeoPackages, extracted rasters or caches are part of this bundle.",
+  "GitHub artifact retention is 90 days and is not permanent archival storage; re-run the source-acquisition workflow before expiry if a fresh bundle is needed.",
+  "Verify with: python3 scripts/verify_source_bundle.py --root . --manifest data/source-bundle-manifest.json"
+ ]
+}
