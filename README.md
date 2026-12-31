@@ -80,6 +80,11 @@ Reproduce (needs GDAL 3.12, osmium-tool, QGIS 3.40; ~15 GB free disk):
 ```bash
 bash scripts/run_all.sh            # pinned Geofabrik snapshot + BGS selected entries (CRC-verified)
 bash scripts/run_all.sh --full-bgs # also downloads + MD5-verifies the whole 6.6 GB BGS archive
+# Preferred when the source bundle is restored into data/raw/ (Ticket 002):
+python3 scripts/verify_source_bundle.py --root . --manifest data/source-bundle-manifest.json
+bash scripts/run_all.sh            # verifies the bundle, then extracts needed BGS entries from the local ZIP (no re-download)
 ```
 
 Raw inputs live in `data/raw/`, derived products in `data/derived/` (both gitignored); tracked lightweight artefacts are the AOI GeoJSON, manifests, docs, scripts, QGIS project and PNG exports.
+
+Ticket 002 (2026-12-31): the pinned BGS archive and dated Geofabrik PBF were reacquired, MD5/SHA-256-verified and preserved in a source bundle (`data/source-bundle-manifest.json`, deterministic bundle ID `rd-source-16b6e7d235af4ac68ad0ad6eb1131d41`; GitHub artifact `red-dust-source-bundle`, 90-day retention — see `docs/SOURCE_BUNDLE.md`). The ordinary ticket runner (`.github/workflows/opencode.yml`) now requires a `source_bundle_run_id` input, restores that exact artifact to `data/raw/` and verifies it before the agent starts (no re-download fallback). The reported GeoPackage CRS `unknown` defect was diagnosed as a nameless-but-valid SRS definition plus a validator that only printed `GetName()`; the pipeline now writes the named CRS `RD_GreaterHarare_TM_v1` (same parameters) and validation inspects the GeoPackage SQLite metadata tables directly. Evidence: `docs/reports/SOURCE_BUNDLE_REPORT.md`.

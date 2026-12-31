@@ -27,6 +27,8 @@ from qgis.PyQt.QtGui import QFont, QColor
 from qgis.PyQt.QtXml import QDomDocument
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from metric_crs import METRIC_WKT1  # noqa: E402  (named custom TM, Ticket 002)
 DER = os.path.join(ROOT, "data/derived")
 GPKG = os.path.join(DER, "canonical.gpkg")
 ELEV = os.path.join(DER, "elevation_srtm_aoi.tif")
@@ -37,13 +39,13 @@ EXPORTS = os.path.join(ROOT, "qgis/exports"); os.makedirs(EXPORTS, exist_ok=True
 ATTR = ("Data: © OpenStreetMap contributors (ODbL 1.0), Geofabrik snapshot 2026-12-30 • "
         "Elevation: SRTM (public domain, NASA) via BGS Zimbabwe Open GIS Data (Zenodo 10.5281/zenodo.17425387, CC BY 4.0) • "
         "Contains modified Copernicus Sentinel data 2025 (Sentinel-2, 2025-08-21–2025-08-30)")
-CRS_LABEL = "CRS: project transverse Mercator, lat_0=-17.85, lon_0=31.10, k=1, WGS84 (custom TM centred on AOI); units: metres"
+CRS_LABEL = "CRS: RD_GreaterHarare_TM_v1 — project transverse Mercator, lat_0=-17.85, lon_0=31.10, k=1, WGS84 (custom TM centred on AOI); units: metres"
 
 app = QgsApplication([], False)
 app.initQgis()
 proj = QgsProject.instance()
 proj.setTitle("Greater Harare regional geographic map (Ticket 001)")
-proj.setCrs(QgsCoordinateReferenceSystem.fromProj4("+proj=tmerc +lat_0=-17.85 +lon_0=31.10 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs"))
+proj.setCrs(QgsCoordinateReferenceSystem.fromWkt(METRIC_WKT1))
 
 LAYERS = {}
 def add_vec(layer, name, title=None):

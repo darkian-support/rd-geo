@@ -47,11 +47,11 @@ Stable lower_snake_case layers as above in one GeoPackage per collection (canoni
 
 ## Coordinate conventions
 
-Every vector layer and raster declares its CRS (custom metric TM; rasters also record pixel size/NoData in `data/derived/raster_info.json`). Areas in km², lengths in km/m in reports.
+Every vector layer and raster declares its CRS: the named custom metric TM **`RD_GreaterHarare_TM_v1`** (`scripts/metric_crs.py`; identical parameters to the PROJ string — the name was added in Ticket 002 because bare-PROJ GeoPackages stored the SRS name as `unknown`). GeoPackage CRS metadata is validated directly in the SQLite tables (`gpkg_spatial_ref_sys`/`gpkg_contents`/`gpkg_geometry_columns`) by `scripts/gpkg_crs.py` via `scripts/validate.py`; missing or mismatched layer CRS is a hard validation error. Rasters also record pixel size/NoData in `data/derived/raster_info.json`. Areas in km², lengths in km/m in reports.
 
 ## Output packaging
 
-- Manifest: `data/manifest.json` (+ `data/bgs_file_manifest.json` entry inventory).
+- Manifest: `data/manifest.json` (+ `data/bgs_file_manifest.json` entry inventory) and `data/source-bundle-manifest.json` (Ticket 002 preserved-bundle manifest; restore via GitHub artifact `red-dust-source-bundle`, see `docs/SOURCE_BUNDLE.md`).
 - Attribution/licence on layers (`canon_source_id`, `src_snapshot`) and exported maps (OSM ODbL; SRTM public domain; Copernicus notice; BGS/Zenodo CC BY record with component terms).
 - Validation: `docs/reports/VALIDATION_REPORT.md` (+ `data/derived/validation.json`).
 - QGIS project: `qgis/greater_harare.qgs` (relative `../data/derived/...` datasources) with 4 layouts; exports in `qgis/exports/`.

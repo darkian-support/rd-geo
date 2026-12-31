@@ -34,6 +34,14 @@ Verified from the live Zenodo API on 2026-12-31 (`https://zenodo.org/api/records
 - Licence: ODbL 1.0 (OpenStreetMap contributors); attribution "© OpenStreetMap contributors" carried on all derived layers/maps. Geofabrik extracts exclude OSM user IDs/changeset IDs.
 - Status: `APPROVED`. This snapshot (2026-12-30) is the canonical vector source. The BGS-bundled OSM GeoPackage (Oct 2025) was compared in AOI bbox (`data/derived/bgs_osm_comparison.json`): buildings 421,497 (BGS, bbox) vs 428,120 (canonical, AOI polygon), roads 42,296 vs 40,858, railways 404 vs 386, waterways 796 vs 868. The newer pinned snapshot was chosen; BGS layers were not merged into canonical outputs.
 
+## Source bundle (Ticket 002, 2026-12-31) — preserved and verified
+
+Both pinned files were reacquired byte-for-byte and re-verified before preservation (see `docs/SOURCE_BUNDLE.md` and `docs/reports/SOURCE_BUNDLE_REPORT.md`):
+
+- `data/raw/zimbabwe_open_gis_data.zip`: 6,638,135,411 B; live Zenodo API record 17425387 still v2 (`is_last: true`), publisher MD5 `6564430f3f60e86791c649362ef39c2a` == local MD5; SHA-256 `3e1c154124c540eb6250c66cace2db9b393bc03fdc0c4b4e3711a005a2ba6dc4`. ZIP entry names (28) match `data/bgs_file_manifest.json` exactly; total uncompressed 12,387,231,670 B.
+- `data/raw/zimbabwe-261230.osm.pbf`: dated URL HEAD Content-Length 182,821,582 B, Last-Modified `Wed, 30 Dec 2026 23:53:50 GMT`; dated MD5 sidecar (`.../zimbabwe-261230.osm.pbf.md5`) `defa78825cf42ffc3e28c6bb6583bca5` == local MD5; SHA-256 `2f08e41e90b87ad5607e21095302770e1f1e7f44ef618a14f24b040a3fadb6f5`; osmium header seq 3741 / 2026-12-30T21:21:26Z. (`data/manifest.json` http_last_modified corrected from a redirect-chain header to this dated-HEAD value.)
+- Bundle manifest `data/source-bundle-manifest.json` (schema 1.0.0), deterministic `bundle_id` `rd-source-16b6e7d235af4ac68ad0ad6eb1131d41`; published as GitHub artifact `red-dust-source-bundle` (90-day retention, not permanent archival) by `.github/workflows/source-acquisition.yml`. Processing runs consume it via the required `source_bundle_run_id` input — see `docs/SOURCE_BUNDLE.md`.
+
 ## Source 003 — Zimbabwe Geoportal — UNVERIFIED (no data obtained)
 
 - Portal: https://www.zimgeoportal.org.zw/

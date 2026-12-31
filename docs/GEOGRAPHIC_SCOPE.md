@@ -41,7 +41,7 @@ Not a guessed rectangle: the search bbox (29.8…32.4°E, −18.6…−17.1°) w
 
 - Source/native CRS preserved in raw inputs (OSM EPSG:4326; BGS SRTM and Harare imagery EPSG:32735).
 - Interchange/indexing: EPSG:4326 (AOI GeoJSON).
-- **Metric analysis CRS (canonical outputs): custom transverse Mercator** `+proj=tmerc +lat_0=-17.85 +lon_0=31.10 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs` (centred on AOI; point-scale deviation at AOI extremes ≲2×10⁻⁵). It has no EPSG code — the proj4/WKT string above is the identifier, stored in GeoPackage SRS and `aoi_info.json`.
+- **Metric analysis CRS (canonical outputs): custom transverse Mercator** `+proj=tmerc +lat_0=-17.85 +lon_0=31.10 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs` (centred on AOI; point-scale deviation at AOI extremes ≲2×10⁻⁵). It has no EPSG code. Since Ticket 002 it is stored under the explicit name **`RD_GreaterHarare_TM_v1`** (named WKT in `scripts/metric_crs.py`, same parameters) in the GeoPackage SRS and `aoi_info.json`; previously bare-PROJ storage left the SRS name as `unknown`.
 - EPSG:32736 was evaluated, not assumed: finite-difference point scales at AOI settlement extremes are **1.00026–1.00058**, i.e. up to +0.058 % distortion (area error up to ~0.12 %). Acceptable for many uses but inferior to the centred TM, which is why the custom TM was adopted. No coordinates are mixed without explicit transformation (`ogr2ogr`/`gdalwarp -t_srs` with recorded proj strings).
 
 ## Expansion policy
