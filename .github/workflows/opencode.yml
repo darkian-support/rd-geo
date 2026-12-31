@@ -6,7 +6,6 @@ on:
       ticket:
         description: Repository-relative Markdown ticket
         required: true
-        default: tickets/003-expand-and-qualify-geographic-data.md
         type: string
       source_bundle_run_id:
         description: Successful Geographic Source Acquisition run ID containing red-dust-source-bundle
