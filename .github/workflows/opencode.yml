@@ -1,0 +1,236 @@
+name: Geographic Data Ticket Runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      ticket:
+        description: Repository-relative Markdown ticket
+        required: true
+        default: tickets/001-acquire-and-validate-regional-map.md
+        type: string
+      model:
+        description: OpenCode model identifier
+        required: true
+        default: opencode/muse-ember-1.1-free
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: geodata-ticket-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  acquire-map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate ticket
+        id: ticket
+        shell: bash
+        env:
+          TICKET_PATH: ${{ inputs.ticket }}
+        run: |
+          set -euo pipefail
+          [[ "$TICKET_PATH" != /* && "$TICKET_PATH" != *".."* && "$TICKET_PATH" == *.md ]] || {
+            echo "::error::Invalid repository-relative Markdown ticket path."
+            exit 1
+          }
+          test -s "$TICKET_PATH"
+          echo "path=$TICKET_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Inspect runner capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          free -h
+          nproc
+          echo "Disk and memory figures are diagnostic only; the agent must re-check before large downloads."
+
+      - name: Install OpenCode
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/v2/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          "$HOME/.opencode/bin/opencode" --version
+
+      - name: Disable browser research
+        shell: bash
+        run: |
+          cat > opencode.jsonc <<'EOF'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "websearch": false
+          }
+          EOF
+
+      - name: Execute geographic ticket and publish checkpoints
+        id: agent
+        continue-on-error: true
+        timeout-minutes: 345
+        shell: bash
+        env:
+          MODEL: ${{ inputs.model }}
+          TICKET_PATH: ${{ steps.ticket.outputs.path }}
+          GH_TOKEN: ${{ secrets.OPENCODE_PUSH_TOKEN }}
+        run: |
+          set -uo pipefail
+          LOG_DIR="$RUNNER_TEMP/geodata-opencode-logs"
+          mkdir -p "$LOG_DIR"
+          LOG_FILE="$LOG_DIR/opencode.log"
+          PUSH_LOCK="$RUNNER_TEMP/geodata-push.lock"
+          : > "$LOG_FILE"
+
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::OPENCODE_PUSH_TOKEN is not configured."
+            exit 1
+          fi
+
+          push_head() {
+            (
+              flock -w 20 9 || exit 1
+              for attempt in 1 2 3; do
+                if git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin "HEAD:$GITHUB_REF_NAME"; then
+                  return 0
+                fi
+                sleep 5
+              done
+              return 1
+            ) 9>"$PUSH_LOCK"
+          }
+
+          commit_worktree() {
+            rm -f opencode.jsonc
+            if [[ -n "$(git status --porcelain)" ]]; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add -A
+              if ! git diff --cached --quiet; then
+                git commit -m "chore: checkpoint $(basename "$TICKET_PATH" .md)" || return 1
+              fi
+            fi
+          }
+
+          cat > "$RUNNER_TEMP/geodata-agent-prompt.md" <<'PROMPT'
+          You are executing the geographic data acquisition ticket in this repository.
+
+          Read README.md, all docs in docs/, and the complete selected ticket before acting.
+          The ticket is the task authority. Work continuously to its terminal objective; do not stop after writing a plan or only inspecting sources.
+
+          HEADLESS RULES
+          - Do not use web search, browser tools, MCP research tools or interactive login flows. Browser research is disabled.
+          - Direct HTTP downloads/API calls using documented URLs in the repository and ticket are allowed when required for data acquisition.
+          - Do not invent facts, licences, checksums, source versions, test results or successful downloads.
+          - Check disk capacity before large downloads. Prefer resumable downloads. Never download a multi-gigabyte archive unless the remaining disk space is sufficient for the archive, extraction and derived outputs.
+          - Never commit raw source archives, large rasters, GeoPackages, generated binaries, caches or local GIS data. Follow .gitignore.
+          - Preserve source data unchanged and record exact provenance. Do not silently combine incompatible licences.
+          - Do not ask the user questions. Make conservative documented decisions; record genuine blockers.
+          - Do not weaken validation to claim success.
+          - Do not push directly. The workflow owns publication.
+          - Create local Git checkpoint commits at meaningful, coherent milestones. The workflow publishes committed HEAD periodically.
+          - Keep the working tree coherent and reproducible. Do not commit generated data accidentally.
+          - If a requirement cannot be completed due to disk, network, authentication, memory or time constraints, preserve scripts and partial metadata, and report exact evidence and remaining work.
+
+          EXECUTION
+          1. Inspect environment capacity and available GIS tooling.
+          2. Define and validate the wide AOI.
+          3. Inspect the BGS Zenodo record metadata and source files.
+          4. Acquire only data that can be safely stored and processed in this environment.
+          5. Acquire/compare the Geofabrik OSM snapshot.
+          6. Produce canonical layers and validation reports.
+          7. Generate QGIS project and lightweight map exports where possible.
+          8. Run validation and inspect the full diff.
+          9. Commit coherent work and report exactly what is complete, partial, blocked or unverified.
+
+          The selected ticket follows.
+          PROMPT
+          printf '\n--- BEGIN TICKET: %s ---\n' "$TICKET_PATH" >> "$RUNNER_TEMP/geodata-agent-prompt.md"
+          cat "$TICKET_PATH" >> "$RUNNER_TEMP/geodata-agent-prompt.md"
+          printf '\n--- END TICKET ---\n' >> "$RUNNER_TEMP/geodata-agent-prompt.md"
+
+          PUBLISHER_PID=""
+          AGENT_PID=""
+          SHUTTING_DOWN=0
+          shutdown_handler() {
+            local sig="$1"
+            [[ "$SHUTTING_DOWN" -eq 1 ]] && return
+            SHUTTING_DOWN=1
+            echo "Received $sig; attempting emergency checkpoint." | tee -a "$LOG_FILE"
+            [[ -n "$AGENT_PID" ]] && kill "$AGENT_PID" 2>/dev/null || true
+            [[ -n "$AGENT_PID" ]] && wait "$AGENT_PID" 2>/dev/null || true
+            [[ -n "$PUBLISHER_PID" ]] && kill "$PUBLISHER_PID" 2>/dev/null || true
+            [[ -n "$PUBLISHER_PID" ]] && wait "$PUBLISHER_PID" 2>/dev/null || true
+            commit_worktree || true
+            push_head || true
+            [[ "$sig" == "TERM" ]] && exit 143 || exit 130
+          }
+          trap 'shutdown_handler TERM' TERM
+          trap 'shutdown_handler INT' INT
+
+          (
+            while true; do
+              sleep 180
+              push_head >> "$LOG_FILE" 2>&1 || true
+            done
+          ) &
+          PUBLISHER_PID=$!
+
+          opencode run --standalone --auto --model "$MODEL" "$(cat "$RUNNER_TEMP/geodata-agent-prompt.md")" > >(tee -a "$LOG_FILE") 2>&1 &
+          AGENT_PID=$!
+          wait "$AGENT_PID"
+          AGENT_EXIT=$?
+          AGENT_PID=""
+
+          kill "$PUBLISHER_PID" 2>/dev/null || true
+          wait "$PUBLISHER_PID" 2>/dev/null || true
+          PUBLISHER_PID=""
+
+          commit_worktree || exit 1
+          push_head || exit 1
+          echo "agent_exit_code=$AGENT_EXIT" >> "$GITHUB_OUTPUT"
+          exit "$AGENT_EXIT"
+
+      - name: Remove temporary OpenCode configuration
+        if: always()
+        run: rm -f opencode.jsonc
+
+      - name: Upload lightweight map products and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-geographic-map-products
+          path: |
+            artifacts/**/*.png
+            artifacts/**/*.jpg
+            artifacts/**/*.pdf
+            artifacts/**/*.qgz
+            docs/reports/**
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload execution logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: geodata-opencode-log
+          path: ${{ runner.temp }}/geodata-opencode-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Report agent outcome
+        if: always()
+        env:
+          OUTCOME: ${{ steps.agent.outcome }}
+          EXIT_CODE: ${{ steps.agent.outputs.agent_exit_code }}
+        run: |
+          echo "OpenCode outcome: $OUTCOME"
+          echo "OpenCode exit: ${EXIT_CODE:-not-recorded}"
+          [[ "$OUTCOME" == "success" ]]
