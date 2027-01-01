@@ -172,13 +172,67 @@ All layouts carry the Google CC BY 4.0 attribution/date line where the
 enriched layer is drawn. Exports `01..12_*.png` (3307×2338) regenerated.
 
 Full-resolution visual inspection (2027-01-01, rendered PNGs inspected
-directly):
+directly at 3307×2338):
 
-<!-- VISUAL_INSPECTION -->
+- **11_goromonzi_detail**: teal Google-only clusters are clearly visible
+  along the road corridors north/east of the Goromonzi label and as
+  scattered farmsteads, where the pinned OSM layers showed nothing;
+  the legend correctly lists only the Google-only category in this
+  extent (no OSM-origin enriched features here). The 50 m imagery is
+  visibly coarse — individual roofs are **not** resolvable in it, as
+  the attribution line states.
+- **12_arcturus_detail**: teal clusters north of the Arcturus label
+  (settlement/mine housing area) and NE toward the bright quarry
+  patches visible in the imagery; coverage around the anchor label
+  itself is sparse at this scale, consistent with counts concentrated
+  in offset clusters rather than at the place point.
+- **06_eastern_corridor**: dense warm+teal fabric at Ruwa/Epworth,
+  visible teal texture at Goromonzi, rust WorldCover built-up context
+  under the footprints around Ruwa (legend: "NOT buildings"), AOI
+  boundary and roads/settlements retained.
+- **02_central_greater_harare**: warm OSM polygons in the CBD core with
+  teal Google-only infill across Avondale/Highfields/Mbare street
+  blocks — individual blocks legible at native 10 m; no duplicate
+  double-draw (enriched replaces `buildings` in the layout).
+- **08_chitungwiza_epworth**: dense enriched fabric in both towns,
+  airport runway legible centre-frame.
+- Layouts 01/03/04/05/10 regenerated with unchanged content (no
+  buildings drawn at regional scale, by design).
+- Two defects found in the first render were fixed and re-inspected:
+  the enriched layer title truncated in legends (shortened to
+  "Buildings enriched (OSM + Google V3)") and layout 06's attribution
+  block collided with the CRS line (duplicate Copernicus line removed;
+  the notice remains via the 50 m line).
 
 ## 6. Validation and tests
 
-<!-- TEST_RESULTS -->
+- **Full pipeline** `bash scripts/run_all.sh --bundle` (offline, from the
+  exact restored bundles): exit 0. All three bundle verifiers pass first
+  (source `rd-source-16b6e7d2…`, landcover `rd-landcover-e40e0b59…`,
+  buildings `rd-buildings-1cd686db…`); AOI/OSM/rasters/landcover rebuild
+  unchanged; enriched build reproduces 908,761 / 1,113,120 / 409,151;
+  `scripts/validate.py` reports **errors=0, warnings=2** — the two
+  pre-existing Sentinel-2 tile-footprint coverage warnings (77.1%/77.2%
+  of AOI samples), no new warnings. The validation report's new Buildings
+  section records `sets_equal: True` for OSM preservation (428,120 =
+  428,120) and per-layer CRS `RD_GreaterHarare_TM_v1` OK for all three
+  new layers, 0 invalid geometries in every layer.
+- **Test suite**: `python3 -m unittest discover -s tests -v` —
+  **118 tests, OK** (Ticket 006 baseline was 53; Ticket 007 adds the
+  building bundle verifier fixtures incl. missing/modified/unexpected/
+  tampered-bundle-id failures, confidence/dedup/subregion pure logic,
+  IoU/threshold geometry checks, enriched-layer preservation/provenance
+  on the real GeoPackage, workflow upload-path checks, cartography
+  layout/attribution checks, run-all fail-closed ordering incl. a
+  corrupt-building-bundle sandbox case, and subprocess QGIS project
+  probes). Two pre-existing workflow-test constants were updated to the
+  current pinned defaults/predeclared steps (landcover default
+  53104845426; building upload step added by the preparatory commit).
+- **GeoPackage/QGS inspected directly**: layer counts, origins, dedup
+  statuses and exclusion reasons verified by SQL (exclusions are 100%
+  `confidence_below_cell90_precision_threshold`); QGIS project loads all
+  layers valid with the enriched origin-categorised renderer and both
+  detail layouts (tested via subprocess probe).
 
 ## 7. Building bundle artifact publication
 

@@ -376,8 +376,11 @@ layers = {l.name(): l for l in proj.mapLayers().values()}
 out = {"read_ok": bool(ok),
        "invalid": [n for n, l in layers.items() if not l.isValid()],
        "layouts": sorted(l.name() for l in proj.layoutManager().layouts())}
-if "buildings_enriched" in layers:
-    rend = layers["buildings_enriched"].renderer()
+# Project layer names are display titles; find enriched by datasource.
+_enriched = next((l for l in proj.mapLayers().values()
+                  if "layername=buildings_enriched" in l.source()), None)
+if _enriched is not None:
+    rend = _enriched.renderer()
     try:
         out["enriched_categories"] = {c.value(): c.label() for c in rend.categories()}
     except Exception as e:

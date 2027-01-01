@@ -297,8 +297,12 @@ class ZQgisProjectTest(unittest.TestCase):
             self.assertEqual(11, len(rend.classes()))
             self.assertEqual((0, 0, 0, 0), rend.nodataColor().getRgb())
             names = {l.name() for l in layers.values()}
-            for expected in ("transport_roads", "buildings", "aoi_project_v1"):
+            for expected in ("transport_roads", "aoi_project_v1"):
                 self.assertIn(expected, names)
+            # Ticket 007 retitles the OSM buildings layer for provenance
+            # ("Buildings - OSM pinned snapshot 2026-12-30 (ODbL)"); the
+            # datasource layername is unchanged.
+            self.assertTrue(any("OSM pinned snapshot" in n for n in names), names)
         finally:
             proj.clear()
             del proj

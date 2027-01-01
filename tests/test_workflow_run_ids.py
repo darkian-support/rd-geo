@@ -17,11 +17,16 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github/workflows/opencode.yml")
+# Defaults as persisted by the Ticket 006 run (the pinned inputs for
+# Ticket 007: source 53010516666, landcover 53104845426).
 EXPECTED_DEFAULTS = {"source_bundle_run_id": "53010516666",
-                     "landcover_bundle_run_id": "53096199807"}
+                     "landcover_bundle_run_id": "53104845426"}
+# red-dust-building-source-bundle is the predeclared Ticket 007 upload step
+# (added by the preparatory commit before dispatch, not during the agent run).
 EXPECTED_UPLOAD_NAMES = {
     "red-dust-landcover-source-bundle", "red-dust-map-audit",
     "red-dust-geographic-map-products", "geodata-opencode-log",
+    "red-dust-building-source-bundle",
 }
 
 
