@@ -473,7 +473,7 @@ jobs:
               echo "- artifact_name: red-dust-building-source-bundle"
               echo "- bundle_id: $BUNDLE_ID"
               echo "- producing_run_id: ${{ github.run_id }}"
-              echo "Use this run ID as building_bundle_run_id in a later processing workflow once that input is supported."
+              echo "Use this run ID as building_bundle_run_id in the next processing workflow."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
@@ -492,6 +492,37 @@ jobs:
             docs/BUILDING_SOURCE_BUNDLE.md
             docs/SOURCES.md
             scripts/verify_building_bundle.py
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+      - name: Verify runtime world export for artifact upload (Ticket 008)
+        if: steps.agent.outcome == 'success'
+        id: runtime_export
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s artifacts/runtime_world/runtime-manifest.json
+          test -s scripts/verify_runtime_export.py
+          python3 scripts/verify_runtime_export.py --root . --manifest artifacts/runtime_world/runtime-manifest.json
+          EXPORT_ID=$(python3 -c "import json; print(json.load(open('artifacts/runtime_world/runtime-manifest.json'))['export_id'])")
+          {
+            echo "## Runtime world export"
+            echo "- artifact_name: red-dust-runtime-world"
+            echo "- export_id: $EXPORT_ID"
+            echo "- producing_run_id: ${{ github.run_id }}"
+            echo "- manifest: artifacts/runtime_world/runtime-manifest.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload runtime world export (Ticket 008)
+        if: steps.agent.outcome == 'success' && steps.runtime_export.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-runtime-world
+          path: |
+            artifacts/runtime_world/**
+            scripts/verify_runtime_export.py
+            docs/RUNTIME_EXPORT_FORMAT.md
           if-no-files-found: error
           retention-days: 90
           compression-level: 0
