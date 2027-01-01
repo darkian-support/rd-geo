@@ -510,10 +510,10 @@ def main():
     enl_fields = [
         ("feature_id", ogr.OFTString, 64), ("origin", ogr.OFTString, 32),
         ("source_dataset", ogr.OFTString, 64), ("source_release", ogr.OFTString, 32),
-        ("source_feature_id", ogr.OFTString, 64), ("source_refs", ogr.OFTString, 255),
+        ("source_feature_id", ogr.OFTString, 64), ("source_refs", ogr.OFTString, 0),
         ("confidence", ogr.OFTReal, 0), ("confidence_policy", ogr.OFTString, 64),
         ("source_licence", ogr.OFTString, 80), ("source_date", ogr.OFTString, 32),
-        ("dedup_status", ogr.OFTString, 40), ("duplicate_source_refs", ogr.OFTString, 255),
+        ("dedup_status", ogr.OFTString, 40), ("duplicate_source_refs", ogr.OFTString, 0),
         ("area_m2", ogr.OFTReal, 0), ("plus_code", ogr.OFTString, 32),
         ("google_area_m2", ogr.OFTReal, 0), ("osm_building", ogr.OFTString, 64),
         ("osm_name", ogr.OFTString, 255), ("source_payload", ogr.OFTString, 0),
