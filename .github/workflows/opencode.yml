@@ -8,13 +8,14 @@ on:
         required: true
         type: string
       source_bundle_run_id:
-        description: Successful Geographic Source Acquisition run ID containing red-dust-source-bundle
+        description: Verified source bundle run ID (overrides and becomes the next default)
         required: true
+        default: '53010516666'
         type: string
       landcover_bundle_run_id:
-        description: Optional run ID containing red-dust-landcover-source-bundle (omit for first land-cover acquisition run)
-        required: false
-        default: ''
+        description: Verified land-cover bundle run ID (overrides and becomes the next default)
+        required: true
+        default: '53096199807'
         type: string
       model:
         description: OpenCode model identifier
@@ -157,6 +158,42 @@ jobs:
             echo "- artifact_name: red-dust-landcover-source-bundle"
             echo "- bundle_id: $BUNDLE_ID"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Persist selected bundle run IDs as next dispatch defaults
+        shell: bash
+        env:
+          SOURCE_RUN_ID: ${{ steps.source.outputs.run_id }}
+          LANDCOVER_RUN_ID: ${{ steps.landcover.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          path = Path(".github/workflows/opencode.yml")
+          lines = path.read_text().splitlines()
+          values = {
+              "source_bundle_run_id": os.environ["SOURCE_RUN_ID"],
+              "landcover_bundle_run_id": os.environ["LANDCOVER_RUN_ID"],
+          }
+          for name, value in values.items():
+              if not value.isdigit():
+                  raise SystemExit(f"Refusing to persist non-numeric {name}")
+              try:
+                  start = lines.index(f"      {name}:")
+              except ValueError:
+                  raise SystemExit(f"Missing workflow_dispatch input: {name}")
+              end = next((i for i in range(start + 1, len(lines))
+                          if lines[i].startswith("      ") and not lines[i].startswith("        ")),
+                         len(lines))
+              default_line = next((i for i in range(start + 1, end)
+                                   if lines[i].startswith("        default:")), None)
+              if default_line is None:
+                  raise SystemExit(f"Missing default for workflow_dispatch input: {name}")
+              lines[default_line] = f"        default: '{value}'"
+          path.write_text("\n".join(lines) + "\n")
+          print("Persisted verified source and land-cover run IDs as next dispatch defaults.")
+          PY
 
       - name: Inspect runner capacity
         shell: bash
