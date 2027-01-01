@@ -23,10 +23,10 @@ Conflation (deterministic, documented in docs/DATA_MODEL.md): a Google
 footprint duplicates an OSM building when overlap_small (intersection /
 smaller polygon area, AOI-clipped metric geometries) >= 0.75, or >= 0.50
 with centroid agreement (see buildings.is_duplicate_match; best match by
-overlap desc, centroid distance asc, OSM reference asc). IoU alone was
-calibrated out: measured same-building pairs in this AOI have IoU
-0.29-0.41 yet >=59% overlap of the smaller polygon (IoU>=0.5 matched
-0 of 908,761 kept rows in a first run and was replaced). OSM geometry
+overlap desc, centroid distance asc, OSM reference asc). Measured
+same-building pairs in this AOI have IoU 0.42-0.70 yet >=59% overlap of
+the smaller polygon, so the overlap/centroid rule (not IoU alone) is
+used. OSM geometry
 wins for matched pairs (newer, human-mapped pinned snapshot); the Google
 row id is retained in the OSM row's duplicate_source_refs and in the
 external layer's dup_osm_id/dup_iou. Nearby distinct buildings
@@ -116,11 +116,11 @@ def iou(a, b):
     """Intersection-over-Union area of two metric geometries (0..1)."""
     if a is None or b is None:
         return 0.0
-    union_area = a.GetArea() + b.GetArea()
-    if union_area <= 0:
-        return 0.0
     inter = a.Intersection(b)
     inter_area = inter.GetArea() if inter is not None and not inter.IsEmpty() else 0.0
+    union_area = a.GetArea() + b.GetArea() - inter_area
+    if union_area <= 0:
+        return 0.0
     return inter_area / union_area
 
 

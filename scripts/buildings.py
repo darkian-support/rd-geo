@@ -67,9 +67,10 @@ ENRICHED_LAYER = "buildings_enriched"
 EXCLUSIONS_LAYER = "building_exclusions"
 # Conflation rule (calibrated on measured Google/OSM pairs in the AOI, see
 # docs/reports/BUILDING_FOOTPRINT_INTEGRATION_REPORT.md): same-building
-# pairs showed IoU of only 0.29-0.41 (corner digitising differences on
-# ~10-15 m houses) with centroid offsets of 1-3 m and >=59% of the smaller
-# polygon overlapping, so IoU>=0.5 alone matched nothing. A Google
+# pairs showed IoU of 0.42-0.70 with centroid offsets of 1-3 m and >=59%
+# of the smaller polygon overlapping the other, so an IoU>=0.5-only rule
+# misses rotated/rough-digitisation pairs (e.g. IoU 0.42 at 59% overlap,
+# 2.9 m centroid offset). A Google
 # footprint duplicates an OSM building when overlap_small (intersection /
 # smaller area) >= MATCH_OVERLAP_STRONG, or >= MATCH_OVERLAP_MIN together
 # with a centroid distance within max(BASE, FRACTION*sqrt(min_area)).

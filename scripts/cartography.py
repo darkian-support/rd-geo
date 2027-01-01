@@ -149,7 +149,7 @@ EASTERN_ENRICHED_NOTE = ("Eastern buildings (Ticket 007): warm polygons = OSM-or
                          "(pinned 2026-12-30, ODbL); teal polygons = Google-only external footprints "
                          "(Google Open Buildings V3, CC BY 4.0, confidence >= 0.755), deduplicated "
                          "against OSM by polygon-overlap/centroid matching (OSM geometry wins; "
-                         "IoU alone calibrated out - see integration report). Rust patches = ESA "
+                         "see integration report). Rust patches = ESA "
                          "WorldCover 2021 built-up 10 m pixels (context), NOT footprints. Google "
                          "footprints are model-derived roofprints (inference 2023-05), not surveyed "
                          "ground truth.")

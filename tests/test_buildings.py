@@ -161,7 +161,7 @@ class PolicyLogicTest(unittest.TestCase):
 
     def test_duplicate_match_rule_calibrated_on_measured_pairs(self):
         # Measured AOI pairs: centroid 1-3 m, overlap_small 0.59-0.96,
-        # IoU only 0.29-0.41.
+        # IoU 0.42-0.70 (one pair below a 0.5 IoU-only threshold).
         self.assertTrue(B.is_duplicate_match(0.83, 1.8, 135.0))
         self.assertTrue(B.is_duplicate_match(0.59, 2.9, 93.0))
         self.assertTrue(B.is_duplicate_match(0.96, 4.4, 100.0))   # strong containment

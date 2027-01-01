@@ -147,7 +147,7 @@ class EasternGapHonestyTest(unittest.TestCase):
         self.assertNotIn("buildings", spec["layers"])
         note = spec.get("note") or ""
         self.assertIn("Google Open Buildings V3", note)
-        self.assertIn("IoU", note)
+        self.assertIn("polygon-overlap/centroid", note)
         self.assertIn("NOT footprints", note)
         self.assertIn("WorldCover 2021", note)
 
