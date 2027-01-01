@@ -99,6 +99,9 @@ Use the existing verified canonical layers. Inspect actual schemas before coding
 Choose a practical, Godot 4.7-compatible format after checking current repository dependencies and importer capabilities. Prefer standard, inspectable formats such as glTF/GLB for static chunk geometry and compact binary/JSON sidecars for metadata, but do not force glTF if measured import/runtime behaviour makes it unsuitable.
 
 The exporter must:
+- write all generated runtime assets and the export manifest beneath `artifacts/runtime_world/`;
+- write the primary manifest to `artifacts/runtime_world/runtime-manifest.json` and implement `scripts/verify_runtime_export.py --root . --manifest artifacts/runtime_world/runtime-manifest.json` for fail-closed verification;
+- produce a deterministic `export_id` in the manifest, derived from canonical export settings, pinned source bundle IDs and the deterministic chunk/asset inventory;
 - produce deterministic chunk IDs and output paths;
 - process the complete AOI, not only the initial test region;
 - clip or assign features to chunks without losing cross-boundary continuity;
