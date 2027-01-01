@@ -1,0 +1,197 @@
+name: Land-Cover Source Acquisition
+
+# Dedicated, deterministic producer for the ESA WorldCover land-cover
+# source bundle. Downloads only the pinned land-cover inputs, verifies
+# them with the existing scripts, and uploads the verified raw bytes as
+# the red-dust-landcover-source-bundle artifact (90-day retention).
+# It does not run the full geographic pipeline or rebuild any GIS product.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: landcover-source-acquisition-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  acquire-and-publish-landcover-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Inspect runner capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          free -h
+          nproc
+          avail_kb=$(df --output=avail "$GITHUB_WORKSPACE" | tail -1 | tr -d ' ')
+          echo "available_kb=$avail_kb"
+          # Payload is ~358 MB plus tooling; require at least 2 GiB free.
+          if [ "$avail_kb" -lt 2097152 ]; then
+            echo "::error::Insufficient disk space for land-cover acquisition (${avail_kb} KiB available, need >= 2097152 KiB)."
+            exit 1
+          fi
+
+      - name: Install acquisition dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl python3 python3-gdal gdal-bin
+          python3 --version
+          curl --version | head -1
+          gdalinfo --version
+          python3 -c "import sys; from osgeo import gdal; print(sys.executable); print('GDAL', gdal.VersionInfo())"
+
+      - name: Fetch pinned ESA WorldCover inputs
+        run: python3 scripts/fetch_landcover.py
+
+      - name: Build land-cover bundle manifest
+        run: python3 scripts/build_landcover_bundle_manifest.py
+
+      - name: Verify land-cover bundle
+        run: python3 scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json
+
+      - name: Independently confirm manifest files and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYEOF'
+          import hashlib, json, os, sys
+
+          man = json.load(open("data/landcover-source-manifest.json"))
+          required_paths = {
+              "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif",
+              "data/raw/landcover/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif",
+              "data/raw/landcover/WorldCover_PUM_V2.0.pdf",
+              "data/raw/landcover/esa_worldcover_grid.geojson",
+          }
+          errors = []
+          entries = [e for e in man.get("files", []) if isinstance(e, dict)]
+          paths = {e.get("path") for e in entries}
+          if paths != required_paths:
+              errors.append(f"manifest file set {sorted(p for p in paths if p)} != required {sorted(required_paths)}")
+          identities = []
+          for e in entries:
+              rel = e.get("path", "")
+              if not e.get("required"):
+                  errors.append(f"{rel}: entry is not marked required")
+              if not os.path.isfile(rel):
+                  errors.append(f"{rel}: file missing")
+                  continue
+              h = hashlib.sha256()
+              size = 0
+              with open(rel, "rb") as f:
+                  while True:
+                      b = f.read(1 << 20)
+                      if not b:
+                          break
+                      size += len(b)
+                      h.update(b)
+              if size != e.get("size_bytes"):
+                  errors.append(f"{rel}: size {size} != manifest {e.get('size_bytes')}")
+              if h.hexdigest() != e.get("sha256"):
+                  errors.append(f"{rel}: sha256 {h.hexdigest()} != manifest {e.get('sha256')}")
+              identities.append({"name": os.path.basename(rel), "size_bytes": size, "sha256": h.hexdigest()})
+              print(f"OK {rel} size={size} sha256={h.hexdigest()}")
+          # Recompute the deterministic bundle_id from the actual file identities.
+          identity = {"schema_version": man.get("schema_version"),
+                      "product": (man.get("product") or {}).get("name"),
+                      "doi": (man.get("product") or {}).get("doi"),
+                      "files": identities}
+          recomputed = "rd-landcover-" + hashlib.sha256(
+              json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
+          print(f"recomputed bundle_id: {recomputed}")
+          if recomputed != man.get("bundle_id"):
+              errors.append(f"recomputed bundle_id {recomputed} != manifest bundle_id {man.get('bundle_id')}")
+          if errors:
+              for e in errors:
+                  print(f"ERROR: {e}", file=sys.stderr)
+              sys.exit(1)
+          print("independent confirmation OK")
+          PYEOF
+
+      - name: Upload land-cover source bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-landcover-source-bundle
+          path: |
+            data/raw/landcover/ESA_WorldCover_10m_2021_v200_S18E030_Map.tif
+            data/raw/landcover/ESA_WorldCover_10m_2021_v200_S21E030_Map.tif
+            data/raw/landcover/WorldCover_PUM_V2.0.pdf
+            data/raw/landcover/esa_worldcover_grid.geojson
+            data/landcover_acquisition.json
+            data/landcover-source-manifest.json
+            docs/LANDCOVER_SOURCE_BUNDLE.md
+            docs/SOURCES.md
+            scripts/verify_landcover_bundle.py
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+      - name: Write artifact step summary
+        shell: bash
+        env:
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYEOF'
+          import datetime, hashlib, json, os, sys
+
+          man = json.load(open("data/landcover-source-manifest.json"))
+          files = man.get("files", [])
+          identities = [{"name": os.path.basename(e["path"]), "size_bytes": e["size_bytes"],
+                         "sha256": e["sha256"]} for e in files]
+          identity = {"schema_version": man.get("schema_version"),
+                      "product": (man.get("product") or {}).get("name"),
+                      "doi": (man.get("product") or {}).get("doi"),
+                      "files": identities}
+          recomputed = "rd-landcover-" + hashlib.sha256(
+              json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
+          if recomputed != man.get("bundle_id"):
+              print(f"ERROR: recomputed bundle_id {recomputed} != manifest {man.get('bundle_id')}", file=sys.stderr)
+              sys.exit(1)
+          total = sum(e["size_bytes"] for e in files)
+          expiry = (datetime.datetime.now(datetime.timezone.utc)
+                    + datetime.timedelta(days=90)).date().isoformat()
+          product = man.get("product") or {}
+          lines = [
+              "## Land-cover source bundle artifact",
+              "",
+              f"- artifact_name: red-dust-landcover-source-bundle",
+              f"- producer_workflow: {os.environ.get('WORKFLOW_NAME', '')}",
+              f"- producing_run_id: {os.environ.get('RUN_ID', '')}",
+              f"- bundle_id (recomputed): {recomputed}",
+              f"- retention_days: 90",
+              f"- expires_on (run date + 90 days): {expiry}",
+              f"- total_payload_bytes: {total}",
+              f"- total_payload_mib: {total / 1048576:.2f}",
+              f"- licence: {product.get('licence', '')}",
+              f"- attribution: {product.get('attribution', '')}",
+              "",
+              "| File | Size (bytes) | SHA-256 |",
+              "|---|---:|---|",
+          ]
+          for e in files:
+              lines.append(f"| `{e['path']}` | {e['size_bytes']} | `{e['sha256']}` |")
+          lines += [
+              "",
+              "Later processing tickets pass `producing_run_id` as `landcover_bundle_run_id`.",
+              "GitHub artifact retention (90 days) is temporary workflow storage, not permanent archival.",
+              "",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(lines))
+          print("\n".join(lines))
+          PYEOF

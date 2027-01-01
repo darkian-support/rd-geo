@@ -12,8 +12,15 @@ No publisher checksum is published for the individual S3 tiles (only for
 Zenodo macrotiles), so ETags/sizes are recorded without pretending they
 are checksums; SHA-256 is computed locally.
 
-Idempotent: a local file whose size already equals the HEAD byte size is
-not re-downloaded. Usage: python3 scripts/fetch_landcover.py
+Idempotent but integrity-checked: when the tracked bundle manifest
+(data/landcover-source-manifest.json) is present, a pre-existing file is
+only accepted if its size matches the HEAD byte size AND its SHA-256
+matches the pinned manifest hash. A same-size file with wrong bytes is
+deleted and re-downloaded (curl -C - would otherwise treat a full-size
+file as already complete), and freshly downloaded bytes whose SHA-256
+differs from the pin fail closed rather than silently re-pinning a new
+bundle. Without a manifest (first-ever acquisition) the legacy
+size-only check applies. Usage: python3 scripts/fetch_landcover.py
 """
 import hashlib
 import json
@@ -58,9 +65,45 @@ def hash_file(path):
     return size, sha.hexdigest(), md5.hexdigest()
 
 
+def load_pinned_hashes():
+    """Return {basename: sha256} pinned in the tracked bundle manifest.
+
+    Empty dict only when no manifest exists yet (first-ever acquisition).
+    A present-but-unparsable manifest fails closed instead of silently
+    falling back to the weaker size-only check.
+    """
+    path = os.path.join(ROOT, "data/landcover-source-manifest.json")
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path) as f:
+            man = json.load(f)
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"pinned manifest {path} does not parse: {e}")
+    pinned = {}
+    for entry in man.get("files", []) or []:
+        if isinstance(entry, dict) and entry.get("path") and entry.get("sha256"):
+            pinned[os.path.basename(entry["path"])] = entry["sha256"]
+    return pinned
+
+
+def existing_file_verified(dest, expected_size, pinned_sha256):
+    """True only if dest exists with HEAD size and, when a pin is known,
+    a matching SHA-256. A same-size file with wrong bytes returns False."""
+    if not os.path.isfile(dest):
+        return False
+    if os.path.getsize(dest) != expected_size:
+        return False
+    if not pinned_sha256:
+        return True
+    _, sha, _ = hash_file(dest)
+    return sha == pinned_sha256
+
+
 def main():
     out_dir = os.path.join(ROOT, RAW_DIR)
     os.makedirs(out_dir, exist_ok=True)
+    pinned = load_pinned_hashes()
     acquired = []
     for key in FILES:
         url = f"{BUCKET}/{key}"
@@ -69,14 +112,26 @@ def main():
         headers = head(url)
         expected = int(headers["content-length"])
         retrieved = datetime.now(timezone.utc).isoformat()
-        action = "present-size-matches"
-        if not (os.path.exists(dest) and os.path.getsize(dest) == expected):
+        pinned_sha = pinned.get(name)
+        if existing_file_verified(dest, expected, pinned_sha):
+            action = "present-verified" if pinned_sha else "present-size-matches"
+        else:
+            # A full-size file rejected only by the pinned hash is corrupt:
+            # remove it first, because curl -C - would treat it as complete.
+            corrupt = bool(pinned_sha and os.path.isfile(dest)
+                           and os.path.getsize(dest) == expected)
+            if corrupt:
+                os.remove(dest)
             subprocess.run(["curl", "-L", "-C", "-", "--retry", "5", "--retry-delay", "5",
                             "-o", dest, url], check=True)
-            action = "downloaded"
+            action = "redownloaded-corrupt" if corrupt else "downloaded"
         size, sha, md5 = hash_file(dest)
         if size != expected:
             raise SystemExit(f"{name}: size {size} != HTTP Content-Length {expected}")
+        if pinned_sha and sha != pinned_sha:
+            raise SystemExit(f"{name}: sha256 {sha} != pinned {pinned_sha} "
+                             "(from data/landcover-source-manifest.json); refusing to "
+                             "silently re-pin changed publisher bytes")
         entry = {
             "name": name, "url": url, "path": f"{RAW_DIR}/{name}",
             "tile": name.split("_v200_")[1].split("_")[0] if "_Map.tif" in name else None,
@@ -87,6 +142,7 @@ def main():
                      "date": headers.get("date"),
                      "accept_ranges": headers.get("accept-ranges")},
             "size_bytes": size, "sha256": sha, "md5_local": md5,
+            "pinned_sha256": pinned_sha, "pinned_sha256_verified": bool(pinned_sha),
             "publisher_checksum": None,
             "publisher_checksum_note": ("none published for individual S3 tiles; "
                                         "ETag is multipart and is NOT a checksum"),
