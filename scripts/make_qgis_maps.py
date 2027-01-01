@@ -166,7 +166,7 @@ except Exception as _e:
     _gpkg_layers = set()
 if "buildings_enriched" in _gpkg_layers:
     add_vec("buildings_enriched", "buildings_enriched",
-            "Buildings enriched - OSM + Google Open Buildings V3 deduplicated")
+            "Buildings enriched (OSM + Google V3)")
 if "buildings_external_google_v3" in _gpkg_layers:
     add_vec("buildings_external_google_v3", "buildings_external_google_v3",
             "Buildings external - Google Open Buildings V3 (CC BY 4.0, 2023-05)")

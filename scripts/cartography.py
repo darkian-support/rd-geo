@@ -264,7 +264,9 @@ LAYOUTS = [
         "extent": [3000, -11500, 40000, 13500], "scale_seg_m": 5000.0,
         "layers": ["imagery50", "imagery", "eastern_builtup", "buildings_enriched", "hydro_waterways",
                    "transport_railways", "transport_roads", "settlements_places", "aoi_project_v1"],
-        "attribution": ATTR_S2_50M + "\n" + ATTR_S2_10M + "\nVectors: " + ATTR_OSM + " \u2022 " + ATTR_GOOGLE_OB + " \u2022 " + WC_ATTRIBUTION,
+        # (ATTR_S2_10M omitted here: its Copernicus notice is already carried by
+        # ATTR_S2_50M above, and the extra line collided with the CRS label.)
+        "attribution": ATTR_S2_50M + "\nVectors: " + ATTR_OSM + " \u2022 " + ATTR_GOOGLE_OB + " \u2022 " + WC_ATTRIBUTION,
         "note": EASTERN_ENRICHED_NOTE,
     },
     {
