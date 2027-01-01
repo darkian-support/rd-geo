@@ -362,6 +362,40 @@ jobs:
           retention-days: 90
           compression-level: 0
 
+      - name: Summarise map audit artifact (Ticket 005)
+        if: steps.agent.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s docs/reports/MAP_AUDIT_REPORT.md ] && [ -s docs/reports/MAP_AUDIT_FINDINGS.json ]; then
+            python3 -c "import json; d=json.load(open('docs/reports/MAP_AUDIT_FINDINGS.json')); print('findings:', len(d['findings']))"
+            {
+              echo "## Map audit artifact (Ticket 005)"
+              echo "- artifact_name: red-dust-map-audit"
+              echo "- producing_run_id: ${{ github.run_id }}"
+              echo "- retention_days: 90"
+              echo "- files:"
+              sha256sum docs/reports/MAP_AUDIT_REPORT.md docs/reports/MAP_AUDIT_FINDINGS.json qgis/audit/*.png | sed 's/^/- /'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No MAP_AUDIT_REPORT.md / MAP_AUDIT_FINDINGS.json present; skipping map-audit summary."
+          fi
+
+      - name: Upload map audit artifact
+        if: steps.agent.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-map-audit
+          path: |
+            docs/reports/MAP_AUDIT_REPORT.md
+            docs/reports/MAP_AUDIT_FINDINGS.json
+            qgis/audit/**
+            data/derived/audit_checks.json
+            data/derived/audit_qgis.json
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
       - name: Upload lightweight map products and reports
         if: always()
         uses: actions/upload-artifact@v4
