@@ -15,7 +15,7 @@ on:
       landcover_bundle_run_id:
         description: Verified land-cover bundle run ID (overrides and becomes the next default)
         required: true
-        default: '53096199807'
+        default: '53104845426'
         type: string
       model:
         description: OpenCode model identifier
@@ -395,6 +395,44 @@ jobs:
             docs/LANDCOVER_SOURCE_BUNDLE.md
             docs/SOURCES.md
             scripts/verify_landcover_bundle.py
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+      - name: Verify building source bundle for artifact upload
+        if: steps.agent.outcome == 'success'
+        id: buildings_upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -s data/building-source-manifest.json ]; then
+            python scripts/verify_building_bundle.py --root . --manifest data/building-source-manifest.json
+            BUNDLE_ID=$(python3 -c "import json; print(json.load(open('data/building-source-manifest.json'))['bundle_id'])")
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Building footprint source bundle"
+              echo "- artifact_name: red-dust-building-source-bundle"
+              echo "- bundle_id: $BUNDLE_ID"
+              echo "- producing_run_id: ${{ github.run_id }}"
+              echo "Use this run ID as building_bundle_run_id in a later processing workflow once that input is supported."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No building source manifest present; skipping building source bundle upload."
+          fi
+
+      - name: Upload building footprint source bundle
+        if: steps.agent.outcome == 'success' && steps.buildings_upload.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-building-source-bundle
+          path: |
+            data/raw/buildings/**
+            data/building-source-manifest.json
+            data/building_acquisition.json
+            docs/BUILDING_SOURCE_BUNDLE.md
+            docs/SOURCES.md
+            scripts/verify_building_bundle.py
           if-no-files-found: error
           retention-days: 90
           compression-level: 0
