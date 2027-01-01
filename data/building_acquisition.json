@@ -1,0 +1,101 @@
+{
+ "schema_version": "1.0.0",
+ "product": "Google Open Buildings V3",
+ "tile": "193",
+ "acquired_at_utc": "2027-01-01T11:47:21.887135+00:00",
+ "files": [
+  {
+   "name": "193_buildings.csv.gz",
+   "url": "https://storage.googleapis.com/open-buildings-data/v3/polygons_s2_level_4_gzip/193_buildings.csv.gz",
+   "path": "data/raw/buildings/193_buildings.csv.gz",
+   "kind": "source",
+   "tile": "193",
+   "retrieved_at_utc": "2027-01-01T11:47:19.407166+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 1001652343,
+    "last_modified": "Fri, 23 Jun 2023 09:42:24 GMT",
+    "etag": "\"05132c058e10d7e1642e4fa93ba7554c\""
+   },
+   "size_bytes": 1001652343,
+   "sha256": "8ad1dd5aaf84c31e2b556a7f89165fdd9fff0bdc54b8a11cc2004d6ea22e059c",
+   "md5_local": "05132c058e10d7e1642e4fa93ba7554c",
+   "pinned_sha256": null,
+   "pinned_sha256_verified": false,
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "05132c058e10d7e1642e4fa93ba7554c",
+    "source": "GCS JSON API object metadata md5Hash (base64) decoded to hex",
+    "gcs_size_bytes": "1001652343",
+    "gcs_updated": "2023-06-23T09:42:24.098Z"
+   }
+  },
+  {
+   "name": "score_thresholds_s2_level_4.csv",
+   "url": "https://storage.googleapis.com/open-buildings-data/v3/score_thresholds_s2_level_4.csv",
+   "path": "data/raw/buildings/score_thresholds_s2_level_4.csv",
+   "kind": "metadata",
+   "tile": null,
+   "retrieved_at_utc": "2027-01-01T11:47:21.380565+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 75976,
+    "last_modified": "Fri, 23 Jun 2023 09:39:50 GMT",
+    "etag": "\"27bd71292e3b38c6d8bdeca42be72c2e\""
+   },
+   "size_bytes": 75976,
+   "sha256": "136b0d491ccac4ca15a95656dbf996106b5222c1a6dc71d77dfeeae56c2c8d80",
+   "md5_local": "27bd71292e3b38c6d8bdeca42be72c2e",
+   "pinned_sha256": null,
+   "pinned_sha256_verified": false,
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "27bd71292e3b38c6d8bdeca42be72c2e",
+    "source": "GCS JSON API object metadata md5Hash (base64) decoded to hex",
+    "gcs_size_bytes": "75976",
+    "gcs_updated": "2023-06-23T09:39:50.231Z"
+   }
+  },
+  {
+   "name": "tiles.geojson",
+   "url": "https://openbuildings-public-dot-gweb-research.uw.r.appspot.com/public/tiles.geojson",
+   "path": "data/raw/buildings/tiles.geojson",
+   "kind": "metadata",
+   "tile": null,
+   "retrieved_at_utc": "2027-01-01T11:47:21.886199+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 250366,
+    "last_modified": null,
+    "etag": "\"-rnJ8g\""
+   },
+   "size_bytes": 250366,
+   "sha256": "f63227f3da41a40381d16b5bf6a9a1101a3a462650a69ff3049c6d775e6f1e77",
+   "md5_local": "53d9671d640d994da94ed30e2f1a33d6",
+   "pinned_sha256": null,
+   "pinned_sha256_verified": false,
+   "publisher_checksum": null
+  },
+  {
+   "name": "google_open_buildings_documentation.html",
+   "url": "https://sites.research.google/gr/open-buildings/",
+   "path": "data/raw/buildings/google_open_buildings_documentation.html",
+   "kind": "documentation",
+   "tile": null,
+   "retrieved_at_utc": "2027-01-01T11:47:21.886881+00:00",
+   "download_action": "present-size-matches",
+   "http": {
+    "content_length": 111503,
+    "last_modified": null,
+    "etag": null
+   },
+   "size_bytes": 111503,
+   "sha256": "2da6d160d9ead163073141d9e59f0fda2f5c3779ea922014bcdf117c8f84d6ed",
+   "md5_local": "cce07d85b6d15579820c90256f81d114",
+   "pinned_sha256": null,
+   "pinned_sha256_verified": false,
+   "publisher_checksum": null
+  }
+ ],
+ "selection_note": "Tile 193 selected by intersecting the publisher tile index (tiles.geojson) with data/aoi_project_v1.geojson bounds; exactly one S2 level-4 tile intersects the AOI."
+}

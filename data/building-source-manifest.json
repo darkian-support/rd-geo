@@ -1,0 +1,142 @@
+{
+ "schema_version": "1.0.0",
+ "bundle_id": "rd-buildings-1cd686dbd35f6ca5281ac87da8384361",
+ "bundle_id_algorithm": "sha256(canonical JSON {schema_version, product, tile, files:[{name,size_bytes,sha256}]}) hex, first 32 chars, prefix 'rd-buildings-' (scripts/buildings.py)",
+ "created_at_utc": "2027-01-01T11:47:23.795597+00:00",
+ "artifact": {
+  "name": "red-dust-building-source-bundle",
+  "retention_days": 90,
+  "note": "separate from red-dust-source-bundle (BGS/OSM) and red-dust-landcover-source-bundle (ESA WorldCover); 90-day GitHub retention is not permanent archival"
+ },
+ "product": {
+  "name": "Google Open Buildings V3",
+  "publisher": "Google Research (Open Buildings)",
+  "version": "v3",
+  "tile": "193",
+  "inference_date": "2023-05",
+  "inference_note": "version history on the publisher documentation page: v3 inference carried out during May 2023; per-feature imagery dates are not provided",
+  "licence_dual": "Creative Commons Attribution 4.0 International (CC BY 4.0) or Open Data Commons Open Database License (ODbL) v1.0 - user's choice (publisher FAQ)",
+  "licence_elected": "CC BY 4.0",
+  "licence": "CC BY 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Google Open Buildings V3 dataset, Google Research (CC BY 4.0 elected; also available under ODbL v1.0)",
+  "native_crs": "EPSG:4326",
+  "geometry_format": "CSV (gzip) per S2 level-4 cell; one row per building: latitude, longitude, area_in_meters, confidence [0.65,1.0], geometry (WKT POLYGON/MULTIPOLYGON), full_plus_code",
+  "confidence_thresholds_cell_193": {
+   "s2_token": "193",
+   "confidence_threshold_80pct_precision": 0.657,
+   "confidence_threshold_85pct_precision": 0.697,
+   "confidence_threshold_90pct_precision": 0.755,
+   "building_count_80pct_precision": 10458436,
+   "building_count_85pct_precision": 9038361,
+   "building_count_90pct_precision": 6486396,
+   "building_count": 10699257,
+   "num_samples": 27953,
+   "policy": "enriched layer keeps Google footprints with confidence >= the cell-193 90%-precision threshold from this publisher table; excluded counts are retained in building_exclusions and the integration report"
+  },
+  "countries_note": "publisher FAQ country list for V3 explicitly includes 'ZWE Zimbabwe'; AOI coverage is measured in the integration report, not assumed from the list",
+  "tiles": [
+   {
+    "tile": "193",
+    "path": "data/raw/buildings/193_buildings.csv.gz",
+    "url": "https://storage.googleapis.com/open-buildings-data/v3/polygons_s2_level_4_gzip/193_buildings.csv.gz",
+    "size_bytes": 1001652343,
+    "sha256": "8ad1dd5aaf84c31e2b556a7f89165fdd9fff0bdc54b8a11cc2004d6ea22e059c"
+   }
+  ],
+  "known_limitations": [
+   "Model-derived roofprints from satellite imagery (May 2023 inference); omission and commission errors per publisher FAQ (imagery completeness, detection errors, contiguous-building delineation, small buildings, natural-material rural buildings, high-rise offset).",
+   "Per-feature imagery date is not provided; a footprint may predate later construction or demolition relative to the 2026-12-30 OSM snapshot.",
+   "Confidence thresholds are publisher estimates from sampled cells (cell 193: num_samples in the threshold table), not surveyed ground truth for Greater Harare.",
+   "Free-text building type/address/use is not provided by this dataset."
+  ],
+  "selection_rationale": "Selected as the single accepted external source for Ticket 007 after measuring AOI coverage of Google V3, Microsoft Global ML legacy Zimbabwe and Overture 2026-12-16.0 buildings: Google gave the most AOI footprints with per-footprint confidence and a publisher precision threshold, an explicit Zimbabwe listing and a dual CC BY 4.0/ODbL licence (CC BY 4.0 elected here). See docs/reports/BUILDING_FOOTPRINT_INTEGRATION_REPORT.md."
+ },
+ "required_source_ids": [
+  "google-open-buildings-v3"
+ ],
+ "sources": [
+  {
+   "source_id": "google-open-buildings-v3",
+   "title": "Google Open Buildings V3",
+   "publisher": "Google Research (Open Buildings)",
+   "licence": "CC BY 4.0 (elected; publisher dual licence: Creative Commons Attribution 4.0 International (CC BY 4.0) or Open Data Commons Open Database License (ODbL) v1.0 - user's choice (publisher FAQ))",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+   "attributions": [
+    "Google Open Buildings V3 dataset, Google Research (CC BY 4.0 elected; also available under ODbL v1.0)"
+   ],
+   "pinned_version": {
+    "version": "v3",
+    "tile": "193",
+    "inference_date": "2023-05"
+   },
+   "verification": "HTTP HEAD sizes; locally computed SHA-256/MD5; tile publisher MD5 from GCS JSON API object metadata (md5Hash) when recorded in files[]."
+  }
+ ],
+ "files": [
+  {
+   "source_id": "google-open-buildings-v3",
+   "path": "data/raw/buildings/193_buildings.csv.gz",
+   "kind": "source",
+   "size_bytes": 1001652343,
+   "sha256": "8ad1dd5aaf84c31e2b556a7f89165fdd9fff0bdc54b8a11cc2004d6ea22e059c",
+   "required": true,
+   "url": "https://storage.googleapis.com/open-buildings-data/v3/polygons_s2_level_4_gzip/193_buildings.csv.gz",
+   "retrieved_at_utc": "2027-01-01T11:47:19.407166+00:00",
+   "http_etag": "\"05132c058e10d7e1642e4fa93ba7554c\"",
+   "http_last_modified": "Fri, 23 Jun 2023 09:42:24 GMT",
+   "tile": "193",
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "05132c058e10d7e1642e4fa93ba7554c",
+    "source": "GCS JSON API object metadata md5Hash (base64) decoded to hex"
+   }
+  },
+  {
+   "source_id": "google-open-buildings-v3",
+   "path": "data/raw/buildings/score_thresholds_s2_level_4.csv",
+   "kind": "metadata",
+   "size_bytes": 75976,
+   "sha256": "136b0d491ccac4ca15a95656dbf996106b5222c1a6dc71d77dfeeae56c2c8d80",
+   "required": true,
+   "url": "https://storage.googleapis.com/open-buildings-data/v3/score_thresholds_s2_level_4.csv",
+   "retrieved_at_utc": "2027-01-01T11:47:21.380565+00:00",
+   "http_etag": "\"27bd71292e3b38c6d8bdeca42be72c2e\"",
+   "http_last_modified": "Fri, 23 Jun 2023 09:39:50 GMT",
+   "publisher_checksum": {
+    "algorithm": "md5",
+    "value": "27bd71292e3b38c6d8bdeca42be72c2e",
+    "source": "GCS JSON API object metadata md5Hash (base64) decoded to hex"
+   }
+  },
+  {
+   "source_id": "google-open-buildings-v3",
+   "path": "data/raw/buildings/tiles.geojson",
+   "kind": "metadata",
+   "size_bytes": 250366,
+   "sha256": "f63227f3da41a40381d16b5bf6a9a1101a3a462650a69ff3049c6d775e6f1e77",
+   "required": true,
+   "url": "https://openbuildings-public-dot-gweb-research.uw.r.appspot.com/public/tiles.geojson",
+   "retrieved_at_utc": "2027-01-01T11:47:21.886199+00:00",
+   "http_etag": "\"-rnJ8g\"",
+   "http_last_modified": null
+  },
+  {
+   "source_id": "google-open-buildings-v3",
+   "path": "data/raw/buildings/google_open_buildings_documentation.html",
+   "kind": "documentation",
+   "size_bytes": 111503,
+   "sha256": "2da6d160d9ead163073141d9e59f0fda2f5c3779ea922014bcdf117c8f84d6ed",
+   "required": true,
+   "url": "https://sites.research.google/gr/open-buildings/",
+   "retrieved_at_utc": "2027-01-01T11:47:21.886881+00:00",
+   "http_etag": null,
+   "http_last_modified": null
+  }
+ ],
+ "notes": [
+  "Original downloaded bytes preserved unchanged; derived GeoPackage layers are not part of this bundle.",
+  "Verify with: python3 scripts/verify_building_bundle.py --root . --manifest data/building-source-manifest.json",
+  "Rebuild enriched layers without re-downloading: python3 scripts/build_buildings_enriched.py"
+ ]
+}
