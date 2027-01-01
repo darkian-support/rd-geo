@@ -102,3 +102,12 @@ __pycache__/
 # QGIS working artifacts
 *.qgs~
 *_attachments.zip
+
+# Ticket 008: Godot import cache, copied test-region runtime world and APKs
+/data/building-bundle-download/
+/data/building_bundle_consumption.json
+/godot/.godot/
+/godot/runtime_world/
+/godot/build/
+*.apk
+*.aab

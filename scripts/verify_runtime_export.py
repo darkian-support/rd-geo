@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Fail-closed verification of a Ticket 008 runtime-world export.
+
+Usage: python3 scripts/verify_runtime_export.py --root . \
+         --manifest artifacts/runtime_world/runtime-manifest.json
+
+Checks (stdlib only): manifest schema/contract fields, deterministic
+export_id recomputation from settings + pinned bundle ids + chunk
+asset inventory, every chunk asset's existence/size/SHA-256, chunk
+grid determinism and neighbour references, per-chunk bounds against
+the grid, terrain sidecar dimensions/heights counts, and totals
+recomputation. The exporter build cache (.build-cache.json) is the one
+documented file allowed beside the manifest-listed assets.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runtime_world as rw  # noqa: E402
+
+REQUIRED_TOP = ["schema_version", "export_id", "contract", "settings",
+                "source_bundles", "aoi", "chunks", "totals"]
+REQUIRED_CHUNK_ASSETS = ["terrain", "roads", "buildings", "lineage", "chunk"]
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def verify(root, manifest_rel):
+    errors = []
+    mpath = os.path.join(root, manifest_rel)
+    if not os.path.exists(mpath):
+        return [f"manifest missing: {manifest_rel}"], None
+    try:
+        man = json.load(open(mpath))
+    except Exception as e:
+        return [f"manifest unreadable: {e}"], None
+    mdir = os.path.dirname(mpath)
+    for k in REQUIRED_TOP:
+        if k not in man:
+            errors.append(f"manifest missing required field {k}")
+    if errors:
+        return errors, man
+    contract = man.get("contract") or {}
+    if contract.get("contract_version") != rw.CONTRACT_VERSION:
+        errors.append(f"contract_version {contract.get('contract_version')} != {rw.CONTRACT_VERSION}")
+    if contract.get("chunk_size_m") != rw.CHUNK_SIZE_M:
+        errors.append("contract chunk_size_m mismatch")
+    if contract.get("terrain_step_m") != rw.TERRAIN_STEP_M:
+        errors.append("contract terrain_step_m mismatch")
+    settings = man.get("settings") or {}
+    if settings.get("building_height_is_synthetic_placeholder") is not True:
+        errors.append("settings.building_height_is_synthetic_placeholder must be true")
+    bundles = man.get("source_bundles") or {}
+    for key in ("source", "landcover", "buildings"):
+        b = bundles.get(key) or {}
+        if not b.get("bundle_id"):
+            errors.append(f"source_bundles.{key}.bundle_id missing")
+    chunks = man.get("chunks")
+    if not isinstance(chunks, list) or not chunks:
+        errors.append("manifest chunks empty/missing")
+        return errors, man
+    seen_ids = set()
+    grid_set = set()
+    inventory = []
+    total_bytes = 0
+    for ch in chunks:
+        cid = ch.get("chunk_id")
+        if cid in seen_ids:
+            errors.append(f"duplicate chunk_id {cid}")
+        seen_ids.add(cid)
+        try:
+            cx, cy = rw.parse_chunk_id(cid)
+        except Exception:
+            errors.append(f"unparseable chunk_id {cid}")
+            continue
+        if ch.get("chunk_grid") != [cx, cy]:
+            errors.append(f"{cid}: chunk_grid {ch.get('chunk_grid')} != parsed {[cx, cy]}")
+        grid_set.add((cx, cy))
+        b = rw.chunk_bounds(cx, cy)
+        bounds = ch.get("bounds_projected_m") or {}
+        got = [bounds.get("min_east"), bounds.get("min_north"), bounds.get("max_east"), bounds.get("max_north")]
+        if got != list(b):
+            errors.append(f"{cid}: bounds_projected_m {got} != grid bounds {list(b)}")
+        assets = ch.get("assets") or {}
+        for name in REQUIRED_CHUNK_ASSETS:
+            if name not in assets:
+                errors.append(f"{cid}: missing asset {name}")
+        for name, asset in assets.items():
+            rel = asset.get("path", "")
+            if not rel or os.path.isabs(rel) or ".." in rel.split("/"):
+                errors.append(f"{cid}/{name}: bad asset path {rel!r}")
+                continue
+            p = os.path.join(mdir, rel)
+            if not os.path.exists(p):
+                errors.append(f"{cid}/{name}: asset missing {rel}")
+                continue
+            if os.path.getsize(p) != asset.get("size_bytes"):
+                errors.append(f"{cid}/{name}: size {os.path.getsize(p)} != manifest {asset.get('size_bytes')}")
+            digest = sha256_file(p)
+            if digest != asset.get("sha256"):
+                errors.append(f"{cid}/{name}: sha256 mismatch (file {digest} != manifest {asset.get('sha256')})")
+            total_bytes += int(asset.get("size_bytes") or 0)
+        inventory.append({"chunk_id": cid,
+                          "assets": {k: v.get("sha256") for k, v in sorted(assets.items())}})
+        if "chunk" in assets:
+            cpath = os.path.join(mdir, assets["chunk"]["path"])
+            if os.path.exists(cpath):
+                try:
+                    side = json.load(open(cpath))
+                    terr = side.get("terrain") or {}
+                    heights = terr.get("heights_m") or []
+                    want = rw.TERRAIN_VERTS_PER_SIDE
+                    if len(heights) != want or any(len(r) != want for r in heights):
+                        errors.append(f"{cid}: chunk.json heights dimensions != {want}x{want} "
+                                      f"(got {len(heights)} rows)")
+                    flat = [v for row in heights for v in row]
+                    if flat and any(v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))) for v in flat):
+                        errors.append(f"{cid}: chunk.json heights contain null/nan/inf")
+                except Exception as e:
+                    errors.append(f"{cid}: chunk.json unreadable: {e}")
+    # neighbours recomputed from grid
+    for ch in chunks:
+        cid = ch.get("chunk_id")
+        try:
+            cx, cy = rw.parse_chunk_id(cid)
+        except Exception:
+            continue
+        nb = ch.get("neighbours") or {}
+        for dname, (nx, ny) in rw.neighbours(cx, cy).items():
+            want = rw.chunk_id(nx, ny) if (nx, ny) in grid_set else None
+            if nb.get(dname) != want:
+                errors.append(f"{cid}: neighbour {dname} = {nb.get(dname)!r} != expected {want!r}")
+        for dname in nb:
+            if dname not in rw.neighbours(cx, cy):
+                errors.append(f"{cid}: unknown neighbour direction {dname}")
+    # export_id recomputation
+    bundles_for_id = {k: (bundles.get(k) or {}).get("bundle_id") for k in ("source", "landcover", "buildings")}
+    inventory_sorted = sorted(inventory, key=lambda e: e["chunk_id"])
+    recomputed = rw.compute_export_id(settings, bundles_for_id, inventory_sorted)
+    if recomputed != man.get("export_id"):
+        errors.append(f"export_id mismatch: manifest {man.get('export_id')} != recomputed {recomputed}")
+    totals = man.get("totals") or {}
+    if totals.get("chunks") != len(chunks):
+        errors.append(f"totals.chunks {totals.get('chunks')} != {len(chunks)}")
+    if totals.get("asset_bytes_total") != total_bytes:
+        errors.append(f"totals.asset_bytes_total {totals.get('asset_bytes_total')} != recomputed {total_bytes}")
+    return errors, man
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=".")
+    ap.add_argument("--manifest", default="artifacts/runtime_world/runtime-manifest.json")
+    args = ap.parse_args()
+    errors, man = verify(os.path.abspath(args.root), args.manifest)
+    if errors:
+        for e in errors[:100]:
+            print(f"ERROR: {e}", file=sys.stderr)
+        print(f"runtime export verification FAILED ({len(errors)} errors)", file=sys.stderr)
+        return 1
+    print(f"runtime export verification OK: export_id={man['export_id']} "
+          f"chunks={len(man['chunks'])} asset_bytes={man['totals']['asset_bytes_total']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
