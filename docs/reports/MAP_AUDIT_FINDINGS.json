@@ -1,0 +1,355 @@
+{
+  "schema_version": "1.0.0",
+  "ticket": "005-inspect-and-audit-greater-harare-map",
+  "title": "Greater Harare map audit - finding register",
+  "audit_date_utc": "2027-01-01",
+  "inputs": {
+    "source_bundle": {
+      "artifact_name": "red-dust-source-bundle",
+      "source_bundle_run_id": "53010516666",
+      "bundle_id": "rd-source-16b6e7d235af4ac68ad0ad6eb1131d41",
+      "manifest": "data/source-bundle-manifest.json",
+      "verification": "scripts/verify_source_bundle.py OK (6 files) after restoring tool-versions.json clobbered by a pre-install env_check run; see MAP-013"
+    },
+    "landcover_bundle": {
+      "artifact_name": "red-dust-landcover-source-bundle",
+      "landcover_bundle_run_id": "53096199807",
+      "bundle_id": "rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a",
+      "manifest": "data/landcover-source-manifest.json",
+      "verification": "scripts/verify_landcover_bundle.py OK (4 files)"
+    },
+    "source_snapshots": {
+      "osm": "Geofabrik zimbabwe-261230.osm.pbf, replication 2026-12-30T21:21:26Z seq 3741, ODbL",
+      "bgs": "Zenodo 17425387 v2 (2025-10-23); SRTM public domain; Sentinel-2 acquired 2025-08-21 to 2025-08-30",
+      "landcover": "ESA WorldCover 10 m 2021 v200, reference year 2021, CC BY 4.0"
+    },
+    "tools": {
+      "python": "3.14.4",
+      "gdal": "3.12.2",
+      "osmium": "1.19.0",
+      "qgis": "3.40.15-Bratislava",
+      "sqlite": "3.46.1"
+    },
+    "machine_outputs": [
+      "data/derived/audit_checks.json (scripts/audit_map.py)",
+      "data/derived/audit_qgis.json (scripts/audit_qgis_project.py)"
+    ]
+  },
+  "findings": [
+    {
+      "id": "MAP-001",
+      "category": "rendering/project",
+      "severity": "high",
+      "status": "confirmed",
+      "location": "Canonical exports 01, 03, 04, 05 (full-AOI layouts); eastern AOI lobe (Ruwa/Goromonzi/Arcturus)",
+      "evidence": [
+        "Visual inspection of qgis/exports/01_regional_overview.png, 03_corridor_map.png, 04_coverage_data_quality.png, 05_landcover_overview.png at full resolution: white legend box overlays the right ~24% of the map frame",
+        "Layout geometry (scripts/audit_qgis_project.py): map extent is the full AOI bbox [-54393.3,-27894.5,37447.5,33505.3]; legend is placed over the map at x>=315mm of a 420mm page",
+        "Goromonzi anchor x=29263.7m sits at 91% of the extent width, Arcturus x=22919.5m at 84% - both inside the legend footprint; 'Goromonzi' is not readable in 01/03/05 and only 'nzi' shows at the legend edge in 03"
+      ],
+      "confidence": "high - directly visible in the committed exports and consistent with measured layout geometry",
+      "impact": "Two required settlements (Goromonzi, Arcturus) and the eastern corridor are obscured in every regional canonical export; the map fails its own recognisability purpose for the east.",
+      "recommendation": {"action": "manual correction (next ticket)", "detail": "Regenerate canonical layouts with the legend outside the map frame (as in qgis/audit panels A01/A08) and re-export. Audit panels demonstrate the fix; canonical exports were not changed by this audit ticket."}
+    },
+    {
+      "id": "MAP-002",
+      "category": "rendering/project",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "Canonical export 04_coverage_data_quality.png",
+      "evidence": [
+        "Visual inspection: SRTM elevation layer is stacked under the imagery and never visible; the Harare-tile footprint is only inferable from a colour/tint seam, with no footprint outline despite the layout subtitle claiming AOI-vs-tile-vs-SRTM comparison",
+        "Subtitle second line overlaps the map frame top edge",
+        "scripts/audit_map.py raster sampling: imagery10m AOI valid fraction 0.7722 (n=11120 samples at 500m grid offset 250m), elevation 1.0000 - the numbers exist in validation but the map does not show them"
+      ],
+      "confidence": "high - direct visual inspection",
+      "impact": "The one export meant to communicate data-quality coverage does not communicate it; a reader cannot tell where 10m imagery ends and 50m context begins.",
+      "recommendation": {"action": "manual correction (next ticket)", "detail": "Redraw 04 with explicit footprint polygons/outlines for the 10m tile and raster extents, and quantified coverage callouts."}
+    },
+    {
+      "id": "MAP-003",
+      "category": "rendering/project",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "transport_roads renderer (qgis/greater_harare.qgs); all canonical exports",
+      "evidence": [
+        "scripts/audit_map.py roads_by_class: trunk_link 152 feats/13.43km, primary_link 70/5.12km, secondary_link 69/4.51km, tertiary_link 28/1.62km, steps 5/0.38km exist in canonical data",
+        "PyQGIS inspection of the committed project: road renderer defines exactly 14 categories (motorway..living_street per scripts/make_qgis_maps.py road_styles); no *_link or steps category and no default symbol",
+        "Controlled experiment (temp layout, CBD 12x8km): adding magenta *_link/steps categories in memory changed 1641 band-1 pixels and drew 5432 magenta pixels - link roads render when categorised and are absent from the canonical renderer",
+        "Legend lists 'motorway' although 0 motorway-class features exist in the AOI (highest class present is trunk, 372 feats/290.56km)"
+      ],
+      "confidence": "high - renderer inspected in the committed project and difference demonstrated by re-render",
+      "impact": "Junction slip/link roads (24.68km) are missing from every canonical map, degrading junction legibility exactly where interchanges matter for a game world.",
+      "recommendation": {"action": "manual correction (next ticket)", "detail": "Add *_link categories (and steps) to the road renderer, prune empty categories per extent, regenerate exports."}
+    },
+    {
+      "id": "MAP-004",
+      "category": "rendering/project",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "Canonical export 03_corridor_map.png (hillshade base); road symbology generally",
+      "evidence": [
+        "Visual inspection of 03: tertiary/unclassified/residential/service/track lines are near-white on light-grey hillshade and largely disappear; trunk (orange) and primary (yellow) remain visible",
+        "Same symbology on imagery (01/02) is more legible but minor classes still wash out over bright soil/roofs",
+        "Audit panel A08 (same renderer inherited) shows the same contrast limitation; trunk/primary skeleton is readable, minor network is not at regional scale"
+      ],
+      "confidence": "high - direct visual inspection",
+      "impact": "The corridor/regional maps communicate only the top two road classes; secondary connections between required settlements are hard to trace.",
+      "recommendation": {"action": "manual correction (next ticket)", "detail": "Darken minor-class colours and/or add a casing, or restrict 03 to major classes only with a matching legend."}
+    },
+    {
+      "id": "MAP-005",
+      "category": "rendering/project",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "settlements_places labeling (all exports); export 02 POI cluster",
+      "evidence": [
+        "Visual inspection of 01/02/03/05: settlement labels have no halo and are dark-on-dark over imagery/landcover; in 02 the central POI dot cluster obscures the 'Harare' label area",
+        "PyQGIS probe of the committed project: saved labeling is 10pt grey #323232 with buffer disabled - not the 7pt/#141414 intended in scripts/make_qgis_maps.py, i.e. the saved style already drifts from the generator",
+        "Audit panels (in-memory halo + 11pt) demonstrate readable labels on the same data (A02/A03/A06)"
+      ],
+      "confidence": "high - visual inspection plus direct style probe",
+      "impact": "Place names - a primary recognisability cue for a game world - are unreadable in dense areas on canonical exports.",
+      "recommendation": {"action": "manual correction (next ticket)", "detail": "Persist a haloed, hierarchy-scaled label style in the project (so it survives save/reload) and regenerate exports."}
+    },
+    {
+      "id": "MAP-006",
+      "category": "coverage",
+      "severity": "high",
+      "status": "confirmed",
+      "location": "buildings layer around Goromonzi (anchor 29263.7,-623.2) and Arcturus (22919.5,7393.9), eastern corridor",
+      "evidence": [
+        "scripts/audit_map.py settlement windows (centroid within 3km of anchor): Goromonzi 0 buildings, Arcturus 0 buildings; nearest building centroid 4587.9m (Goromonzi) / 4646.0m (Arcturus); within 10km Goromonzi has only 581 buildings vs Ruwa 9902 within 3km",
+        "Audit panel A05: plot/track road network is present around Goromonzi and a bright mine/quarry complex is visible in 50m imagery east of Arcturus, but no building polygons appear at either anchor",
+        "Contrast: Chitungwiza 35438 and Epworth 25825 buildings within 3km (densities 1253.36 and 913.37/km2 of window)"
+      ],
+      "confidence": "high that the canonical layer has this gap relative to the pinned OSM snapshot; low that the real world has zero buildings there (50m imagery cannot resolve individual structures, and OSM completeness varies) - see unresolved questions",
+      "impact": "Two of the eight required settlements would be empty/non-recognisable in a future game world built from these layers.",
+      "recommendation": {"action": "further investigation, then source update if warranted (next ticket)", "detail": "Check a newer OSM snapshot and the 10m-class imagery east of the current tile (not in this bundle) for Goromonzi/Arcturus structures before any manual digitising; scope as a targeted eastern-corridor correction, not a bulk edit."}
+    },
+    {
+      "id": "MAP-007",
+      "category": "topology",
+      "severity": "medium",
+      "status": "suspected",
+      "location": "transport_roads routable graph; largest detached component bbox x[-10173,-7479] y[-21488,-18657] (south, 29.05km, 99 features)",
+      "evidence": [
+        "scripts/audit_map.py graph (1m vertex snap, consecutive-vertex union; routable = motorway/trunk/primary/secondary/tertiary/unclassified/residential/living_street/service): 101 components over 32252 features/10283.82km; largest 98.73% (10152.8km); 26 components >=1km detached from the largest",
+        "Second-largest component: 29.05km, 99 features, dominant residential - a self-contained estate-scale network south of Harare; all roads inside its bbox are unnamed (OGR query)",
+        "Degree-1 nodes: 10467, of which 10300 are >500m inside the AOI - mostly expected cul-de-sacs/driveway ends, not counted as defects"
+      ],
+      "confidence": "medium - graph construction is documented and reproducible, but tracks/paths were excluded and T-junctions without shared vertices are missed (see MAP-008), so some 'detached' components may connect via excluded classes",
+      "impact": "If genuinely disconnected, travel between the estate network and the rest of Greater Harare would fail in any routable game-world network built from these layers.",
+      "recommendation": {"action": "further investigation (next ticket)", "detail": "Inspect the 29.05km component's boundary junctions at street scale (including track/path connectors) before classifying it as a data defect; do not add connecting roads on graph evidence alone."}
+    },
+    {
+      "id": "MAP-008",
+      "category": "topology",
+      "severity": "medium",
+      "status": "suspected",
+      "location": "Major-road graph component 2: primary fid 4398 (11.32km, bbox x[-14800,-5811] y[-27107,-17601], Harare-Beitbridge corridor south)",
+      "evidence": [
+        "Major graph (motorway/trunk/primary/secondary): 6 components, largest 96.31% (705.5km of 732.5km); component 2 is a single primary feature (fid 4398, unnamed)",
+        "Endpoint probe (OGR): one endpoint of fid4398 touches the trunk 'Harare-Beitbridge Road' at distance 0.00m but shares no snapped vertex with it (T-junction without a graph node); its other part-endpoints have no road within 50m and lie on/near the AOI boundary (clip artefacts from AOI intersection)",
+        "Graph rules (documented in scripts/audit_map.py): crossings/T-junctions without a shared snapped vertex are not connected - this component is the expected signature of that limitation"
+      ],
+      "confidence": "medium-high that this is a graph-construction artefact rather than a missing road; the underlying OSM node sharing was not re-checked in the PBF",
+      "impact": "Low if artefact; but any automated connectivity validation added later must handle T-junctions or it will false-alarm on the main southern corridor.",
+      "recommendation": {"action": "further investigation (next ticket)", "detail": "Verify node sharing at the fid4398/trunk junction in the pinned PBF; if the junction node is absent in source, record it as a junction-correction candidate - do not label it a missing interchange without independent evidence."}
+    },
+    {
+      "id": "MAP-009",
+      "category": "attributes",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "transport_roads (major classes), transport_railways, hydro_* name fields",
+      "evidence": [
+        "scripts/audit_map.py by-class counts: unnamed length share - trunk 35.75/290.56km (12.3%, 56/372 feats), primary 21.86/172.3km (12.7%, 27/251), secondary 49.09/269.64km (18.2%, 30/337); track 99.7% unnamed (expected)",
+        "Railways: 386/386 features unnamed (rail 368/297.25km, disused 14, platform 4)",
+        "Waterways: 760/868 unnamed (87.6%); water bodies: 610/629 unnamed (97.0%) - only the largest lakes are named (Lake Manyame 22.904km2, Lake Chivero 22.120km2, then unnamed 1.958km2)",
+        "Overall roads: 35165/40858 features (86.1%) have null/empty name"
+      ],
+      "confidence": "high - direct field counts over all features (denominators stated per class)",
+      "impact": "Geometries are present for routing, but signage, navigation prompts and named-place recognition in a game world would be blank along much of the secondary network and the entire railway/waterway system.",
+      "recommendation": {"action": "source update / defer", "detail": "Name completion is an upstream OSM matter; for the game layer, plan fallback naming (relation ref/road number from other_tags) rather than inventing names. No name fabrication in this audit."}
+    },
+    {
+      "id": "MAP-010",
+      "category": "attributes",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "pois layer (1722 point features); missing aeroway coverage",
+      "evidence": [
+        "Layer schema (ogrinfo): pois has no amenity/shop/tourism/leisure/office/healthcare/public_transport fields - categories exist only inside the other_tags string; scripts/audit_map.py parsed counts from other_tags (e.g. amenity fuel 67, clinic 64; shop supermarket 61; public_transport station only 2)",
+        "232/1722 POIs (13.5%) have null/empty name",
+        "Canonical model contains no aeroway layer although the RGMI/Harare runway is clearly visible in audit panels A03/A09; area POIs were never promoted to points (documented deviation in docs/DATA_MODEL.md)"
+      ],
+      "confidence": "high - schema and parsed-tag counts are reproducible",
+      "impact": "Consumers cannot filter POIs by category without string parsing; landmark transport infrastructure (airport, stations) is not represented as features.",
+      "recommendation": {"action": "manual correction (next ticket scope)", "detail": "Promote POI category fields from other_tags in the extraction step and consider an aeroway/transport layer in a scoped correction ticket."}
+    },
+    {
+      "id": "MAP-011",
+      "category": "coverage",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "Sentinel-2 imagery stack; fringes: Norton (west), Goromonzi/Arcturus (east), Domboshava north",
+      "evidence": [
+        "scripts/audit_map.py AOI sample coverage (500m grid, n=11120 points inside AOI): imagery10m 0.7722, rgb8-40m 0.7727, imagery50m 0.9998, elevation 1.0000, landcover 1.0000 - reconciles with validator's 0.771/0.772 (different sample offset)",
+        "Audit panels A04/A05/A06: Norton, Goromonzi/Arcturus and northern Domboshava are outside the Harare 10m tile (lon 30.739-31.356, lat -18.077..-17.621 per docs/SOURCES.md) and shown only at 50m",
+        "Canonical export 01 and audit A01 show a visible tint/stretch seam between the 40m overview (DN 100-2500 stretch) and the 50m average-warped stack"
+      ],
+      "confidence": "high - measured coverage plus tile-footprint geometry; this is a known, previously documented source limitation, not a new processing error",
+      "impact": "Eastern/western/northern fringe settlements cannot be recognised at street/building scale from imagery in this bundle; any game-world detail there must come from vectors or a future imagery acquisition.",
+      "recommendation": {"action": "source update (future ticket)", "detail": "Acquire additional Sentinel-2 tiles covering the AOI fringes under a new pinned source record if fringe detail is required; keep 50m labelled as context only."}
+    },
+    {
+      "id": "MAP-012",
+      "category": "temporal freshness",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "Cross-layer date stack: ESA WorldCover 2021 vs Sentinel-2 2025-08 vs OSM 2026-12-30",
+      "evidence": [
+        "docs/SOURCES.md: WorldCover reference period 2021-01-01..2021-12-31; Sentinel-2 acquired 2025-08-21..2025-08-30; Geofabrik replication 2026-12-30T21:21:26Z",
+        "Audit panel A09 vs A02/A03: 2021 built-up class broadly matches 2026 building concentrations in the established city, but fringe growth areas (north/east) cannot be assumed current",
+        "Validator land-cover section confirms footprint/valid coverage 1.0000 - temporal mismatch is not a coverage failure"
+      ],
+      "confidence": "high - dates are from publisher metadata in the bundle manifests",
+      "impact": "Land cover used as a game-world surface must not be presented as current; 2021-2026 edge growth will be misclassified.",
+      "recommendation": {"action": "defer / no action for this audit", "detail": "Label WorldCover as 2021 everywhere (done in A09); revisit only if a newer verified land-cover source is scoped."}
+    },
+    {
+      "id": "MAP-013",
+      "category": "provenance",
+      "severity": "medium",
+      "status": "confirmed",
+      "location": "scripts/run_all.sh bundle mode (env_check.py, fetch_sources.py) vs bundle-pinned files tool-versions.json and data/manifest.json",
+      "evidence": [
+        "This audit reproduced the failure live: running scripts/env_check.py rewrote tool-versions.json (608->679 bytes) and scripts/verify_source_bundle.py then failed with size+SHA-256 mismatch on that file; restoring the tracked copy made verification pass (6 files OK)",
+        "scripts/run_all.sh runs env_check.py first and fetch_sources.py second in all modes; fetch_sources.py re-probes the network (Zenodo API, Geofabrik HEAD, Geoportal probe) and rewrites data/manifest.json and data/raw/zenodo_17425387_record.json - both pinned by data/source-bundle-manifest.json",
+        "Audit therefore ran the pipeline components directly (extract BGS entries from restored ZIP, build_aoi, extract_osm_canonical, build_rasters, verify+build_landcover, compare_bgs_osm, validate): validator 0 errors/2 warnings and all tracked outputs byte-identical (SHA-256 checked before/after)"
+      ],
+      "confidence": "high - failure reproduced and recovery demonstrated in this run",
+      "impact": "The documented bundle-mode reproduce command can corrupt its own verification pins, undermining fail-closed restore guarantees on reruns.",
+      "recommendation": {"action": "manual correction (separate scoped fix, not done here)", "detail": "In bundle mode, skip env_check/fetch_sources or redirect their outputs to non-pinned paths; add a regression test that verification still passes after a bundle-mode run."}
+    },
+    {
+      "id": "MAP-014",
+      "category": "geometry",
+      "severity": "informational",
+      "status": "confirmed",
+      "location": "All canonical layers and rasters (positive verification)",
+      "evidence": [
+        "scripts/audit_map.py: AOI is a single valid POLYGON, area 2780.4859km2, no interior rings reported; all 8 required settlement anchors inside with boundary margins 6361.6m (Norton) to 14217.6m (Harare)",
+        "Every canonical layer: 0 invalid geometries, 0 empty geometries, 0 duplicate osm_id values (counts per layer in audit_checks.json)",
+        "All six rasters share origin (-56617.291, 35719.332) with nested 10/30/40/50m grids; landcover is uint8/NoData 0 with observed AOI classes {10,20,30,40,50,60,80,90} (nearest-neighbour per landcover_info.json); elevation band stats 1149-1650m"
+      ],
+      "confidence": "high - independently recomputed over all features/rasters, consistent with scripts/validate.py",
+      "impact": "The geometric/CRS foundation is sound; defects in this register are coverage, attribution, symbology and documentation issues, not broken geometry.",
+      "recommendation": {"action": "no action", "detail": "Keep the existing validator; extend it per MAP-007/MAP-003 checks in a correction ticket."}
+    },
+    {
+      "id": "MAP-015",
+      "category": "coverage",
+      "severity": "medium",
+      "status": "suspected",
+      "location": "buildings 5km grid (144 cells intersect AOI; 28 cells have zero buildings)",
+      "evidence": [
+        "scripts/audit_map.py grid method: building centroids assigned to 5x5km cells over the AOI bbox; density denominator is the AOI-intersected cell area (OGR Intersection), not nominal cell area",
+        "28/144 cells (19.4%) contain zero buildings; the largest zero cell by AOI area among the lowest-density eight is 8.162km2 at centre (-31893,-10395) (rural west); a 4.743km2 zero cell sits north of Domboshawa at (3107,34605)",
+        "Highest-density cells: 1260.96/km2 (Chitungwiza cell, 31524 buildings/25km2) vs AOI mean 428120/2780.49 = 153.99/km2",
+        "Sparse rural cells are expected (farmland, Lake Chivero/Manyame surfaces); the audit did not distinguish genuine rural emptiness from under-mapping cell-by-cell at 50m imagery resolution"
+      ],
+      "confidence": "medium for the counts (exact under stated method); low for any 'missing data' interpretation per-cell without finer imagery",
+      "impact": "Game-world countryside density will follow OSM mapping completeness, which varies regionally; uniform-density assumptions would be wrong.",
+      "recommendation": {"action": "further investigation (next ticket)", "detail": "Spot-check zero/low cells adjacent to settlements against 10m imagery (where the tile exists) before treating any cell as a data gap."}
+    },
+    {
+      "id": "MAP-016",
+      "category": "game-world relevance",
+      "severity": "high",
+      "status": "confirmed",
+      "location": "settlements_places hierarchy (124 features) and required-settlement recognisability",
+      "evidence": [
+        "scripts/audit_map.py place counts: suburb 49, neighbourhood 35, locality 16, quarter 11, town 5, village 3, city 2 (Harare + Chitungwiza), state 1, islet 1, plot 1; 16 places have null/empty name",
+        "All 8 required anchors are present and named in-layer (Domboshawa is place=village, osm node 5614929209 - the 'Domboshava' alias is documented); anchor-to-nearest-major-road distances: Goromonzi 31.3m, Harare 102.2m, Ruwa 151.6m, Domboshawa 213.0m, Arcturus 796.9m, Norton 1847.7m, Chitungwiza 1800.9m, Epworth 2029.2m (place-node placement, not necessarily town-centre error)",
+        "Combined with MAP-006 (no buildings at Goromonzi/Arcturus anchors) and MAP-001 (eastern settlements hidden in canonical exports), eastern required settlements are the least recognisable in the current products"
+      ],
+      "confidence": "high for counts/presence; medium for the recognisability judgement (depends on future game presentation, not tested here)",
+      "impact": "A player-facing Greater Harare built today would read Harare/Chitungwiza/Epworth correctly but Goromonzi/Arcturus as near-empty countryside.",
+      "recommendation": {"action": "further investigation (next ticket)", "detail": "Prioritise eastern-settlement verification (MAP-006) and export regeneration (MAP-001) as the highest-value recognisability fixes."}
+    },
+    {
+      "id": "MAP-017",
+      "category": "rendering/project",
+      "severity": "low",
+      "status": "confirmed",
+      "location": "qgis/greater_harare.qgs project structure and reproducibility",
+      "evidence": [
+        "scripts/audit_qgis_project.py: project reads OK, 15/15 layers valid with resolvable relative datasources, project CRS = custom TM; per-layout map layersets are correct",
+        "All 15 layers are visible in the layer tree simultaneously (canvas clutter on open; layouts unaffected)",
+        "Re-export of all 5 layouts to a temp directory reproduces identical dimensions (3307x2338) but PNG bytes differ from committed exports (~95k-143k differing band-1 pixels per image, ~1-2% - consistent with font/antialiasing environment differences, not data changes)"
+      ],
+      "confidence": "high - headless load and re-export performed in this run",
+      "impact": "Project integrity is good; byte-identical export reproducibility across environments should not be claimed.",
+      "recommendation": {"action": "manual correction (minor, next ticket)", "detail": "Set a sensible default layer-tree visibility/order on save; document that exports are dimension-reproducible, not pixel-identical."}
+    },
+    {
+      "id": "MAP-018",
+      "category": "coverage",
+      "severity": "low",
+      "status": "confirmed",
+      "location": "transport_railways recognisability; absent motorway class",
+      "evidence": [
+        "Roads by class (scripts/audit_map.py): no motorway features in AOI; trunk is the highest class (372 feats). Canonical legend still lists motorway (see MAP-003)",
+        "Railway graph: 386 features, 6 components, largest 99.57% of 303.97km - network is continuous; but 0 named features and only 2 POIs parse as public_transport=station",
+        "Railway lines render faintly in canonical exports but have no legend entry in 01/02/03 (visual inspection) despite being in the layout map layers"
+      ],
+      "confidence": "high for counts; medium for legend absence (visual)",
+      "impact": "Railways exist structurally for a game world but stations/line names - the recognisable parts - are effectively absent.",
+      "recommendation": {"action": "defer", "detail": "Add explicit railway legend entry and station placeholders only from verified source data in a later ticket; absence of motorway class is a source fact, not a defect to fix by reclassification."}
+    },
+    {
+      "id": "MAP-019",
+      "category": "provenance",
+      "severity": "informational",
+      "status": "unverified",
+      "location": "Zimbabwe Geoportal authoritative boundaries (Source 003)",
+      "evidence": [
+        "docs/SOURCES.md: Geoportal returned Cloudflare challenge/HTTP 403 to headless probes in Tickets 001-003; status UNVERIFIED; this audit did not re-probe (no-new-sources rule) and acquired no boundary data",
+        "AOI v1 is therefore a documented project AOI from OSM admin polygons + settlement/corridor buffers (docs/GEOGRAPHIC_SCOPE.md), area 2780.49km2 - not an official metropolitan boundary"
+      ],
+      "confidence": "high that the status is unverified; no claim made about current portal behaviour",
+      "impact": "Administrative layers in the game world would follow OSM boundaries, which may differ from authoritative Zimbabwean boundaries.",
+      "recommendation": {"action": "further investigation (only if a future ticket scopes authoritative boundaries)", "detail": "Do not block geographic corrections on this; revisit when headless access or an authorised dataset becomes available."}
+    },
+    {
+      "id": "MAP-020",
+      "category": "attributes",
+      "severity": "low",
+      "status": "confirmed",
+      "location": "landuse_natural (2049) vs hydro_water_bodies (629) overlap; null landuse share",
+      "evidence": [
+        "scripts/audit_map.py: landuse_natural contains 625 natural=water features (area 63.265km2) duplicating hydro_water_bodies by source-tag derivation (documented in docs/DATA_MODEL.md); 857/2049 landuse_natural features have landuse=null (natural-tagged), 1232/2049 have natural=null",
+        "River/stream naming: waterways river class 42 feats/212.36km with 21 unnamed; stream 667 feats/648.05km with 589 unnamed"
+      ],
+      "confidence": "high - direct counts; overlap is documented intended behaviour",
+      "impact": "Area sums across layers double-count water; consumers must treat layers as alternative thematic views, and most streams are unnamed for in-game use.",
+      "recommendation": {"action": "no action (documented)", "detail": "Keep layers separate; ensure any future game-world builder reads the data-model note and does not sum overlapping areas."}
+    }
+  ],
+  "unresolved_questions": [
+    "Do building structures actually exist at Goromonzi and Arcturus that the pinned OSM snapshot missed (MAP-006)? The bundle's 50m fringe imagery cannot resolve this; needs newer/higher-resolution imagery or a newer OSM snapshot under a new pin.",
+    "Does the 29.05km southern residential component (MAP-007) connect to the main network via tracks/paths (excluded from the routable graph) or is a connector genuinely missing in source?",
+    "Is the fid4398/Trunk T-junction (MAP-008) a shared-node junction in the source PBF that the 1m vertex-snap graph missed, or a junction node absent in source?",
+    "Are zero/low building-density grid cells near settlements (MAP-015) genuine rural areas or under-mapping? Needs 10m imagery spot-checks, unavailable at the eastern/northern fringes.",
+    "What are the authoritative Zimbabwean administrative boundaries (MAP-019)? Geoportal access remains unverified headlessly.",
+    "Do anchor-to-major-road distances for Chitungwiza/Epworth/Norton (1.8-2.0km, MAP-016) reflect OSM place-node placement rather than settlement geography? Place nodes are not surveyed town centroids."
+  ],
+  "validator_gaps": [
+    "scripts/validate.py does not check road/rail graph connectivity (components, detached major segments).",
+    "It does not check renderer category completeness against data classes (MAP-003) or legend placement vs required settlements (MAP-001).",
+    "It does not check building density by settlement window or grid (MAP-006/MAP-015), name completeness by road class (MAP-009), or POI category queryability (MAP-010).",
+    "It does not verify that a bundle-mode pipeline run preserves bundle-pinned file hashes (MAP-013), nor label-style persistence across save/reload (MAP-005/MAP-017)."
+  ]
+}
