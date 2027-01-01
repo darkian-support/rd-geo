@@ -352,4 +352,46 @@
     "It does not check building density by settlement window or grid (MAP-006/MAP-015), name completeness by road class (MAP-009), or POI category queryability (MAP-010).",
     "It does not verify that a bundle-mode pipeline run preserves bundle-pinned file hashes (MAP-013), nor label-style persistence across save/reload (MAP-005/MAP-017)."
   ]
+,
+  "ticket_007_update": {
+    "ticket": "007-acquire-and-integrate-greater-harare-building-footprints",
+    "date_utc": "2027-01-01",
+    "finding_id": "MAP-006",
+    "resolution_status": "resolved_in_enriched_layer__osm_layer_unchanged",
+    "note": "Additive Ticket 007 update only: the original MAP-006 finding above is preserved verbatim as historical evidence. Resolution is recorded here, not by rewriting the finding.",
+    "evidence": {
+      "enriched_buildings_within_3km_centroid": {
+        "Goromonzi": 6669,
+        "Arcturus": 1235
+      },
+      "google_kept_within_3km_centroid": {
+        "Goromonzi": 6669,
+        "Arcturus": 1235
+      },
+      "google_raw_within_3km_centroid": {
+        "Goromonzi": 10629,
+        "Arcturus": 1915
+      },
+      "osm_pinned_within_3km_centroid": {
+        "Goromonzi": 0,
+        "Arcturus": 0
+      },
+      "enriched_total_aoi": 1113120,
+      "osm_origin_in_enriched": 428120,
+      "google_only_in_enriched": 685000,
+      "external_source": "Google Open Buildings V3 tile 193, CC BY 4.0 elected, confidence >= 0.755 (cell-193 90%-precision threshold)",
+      "building_bundle_id": "rd-buildings-1cd686dbd35f6ca5281ac87da8384361",
+      "layers": [
+        "buildings_enriched",
+        "buildings_external_google_v3",
+        "building_exclusions"
+      ],
+      "layouts": [
+        "06_eastern_corridor",
+        "11_goromonzi_detail",
+        "12_arcturus_detail"
+      ],
+      "report": "docs/reports/BUILDING_FOOTPRINT_INTEGRATION_REPORT.md"
+    }
+  }
 }

@@ -364,34 +364,55 @@ except Exception:
     HAVE_QGIS = False
 
 
+_BUILDINGS_QGIS_PROBE = r'''
+import json, os, sys
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, "/usr/lib/python3/dist-packages")
+from qgis.core import QgsApplication, QgsProject
+app = QgsApplication([], False); app.initQgis()
+proj = QgsProject.instance()
+ok = proj.read(os.path.join(os.getcwd(), "qgis/greater_harare.qgs"))
+layers = {l.name(): l for l in proj.mapLayers().values()}
+out = {"read_ok": bool(ok),
+       "invalid": [n for n, l in layers.items() if not l.isValid()],
+       "layouts": sorted(l.name() for l in proj.layoutManager().layouts())}
+if "buildings_enriched" in layers:
+    rend = layers["buildings_enriched"].renderer()
+    try:
+        out["enriched_categories"] = {c.value(): c.label() for c in rend.categories()}
+    except Exception as e:
+        out["enriched_categories_error"] = str(e)
+print("PROBE_JSON=" + json.dumps(out))
+app.exitQgis()
+'''
+
+
 @unittest.skipUnless(HAVE_QGIS, "PyQGIS not available")
 @unittest.skipUnless(os.path.isfile(os.path.join(ROOT, "data/derived/canonical.gpkg")),
                      "derived canonical.gpkg not built")
 class ZQgisBuildingsProjectTest(unittest.TestCase):
-    # Z-prefix: same in-process QGIS pattern as tests/test_landcover.py.
+    # Subprocess probe (like tests/test_cartography.QgisProjectTest): an
+    # in-process QgsApplication/exitQgis deregisters GDAL drivers and breaks
+    # later GDAL tests in this process (observed std::bad_alloc on re-init).
     def test_project_enriched_layer_renderer_and_datasources(self):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from qgis.core import QgsProject
-        app = QgsApplication([], False)
-        app.initQgis()
-        try:
-            proj = QgsProject()
-            ok = proj.read(os.path.join(ROOT, "qgis/greater_harare.qgs"))
-            self.assertTrue(ok)
-            layers = {l.name(): l for l in proj.mapLayers().values()}
-            self.assertTrue(all(l.isValid() for l in layers.values()),
-                            [n for n, l in layers.items() if not l.isValid()])
-            self.assertIn("buildings_enriched", layers)
-            rend = layers["buildings_enriched"].renderer()
-            cats = {c.value(): c.label() for c in rend.categories()}
-            self.assertEqual({"osm", "google_open_buildings_v3"}, set(cats))
-            layout_names = {l.name() for l in proj.layoutManager().layouts()}
-            self.assertIn("11_goromonzi_detail", layout_names)
-            self.assertIn("12_arcturus_detail", layout_names)
-        finally:
-            proj.clear(); del proj
-            import gc; gc.collect()
-            app.exitQgis()
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            probe_path = os.path.join(tmp, "probe.py")
+            with open(probe_path, "w") as f:
+                f.write(_BUILDINGS_QGIS_PROBE)
+            proc = subprocess.run([sys.executable, probe_path], cwd=ROOT,
+                                  capture_output=True, text=True, timeout=600,
+                                  env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+        line = next((ln for ln in proc.stdout.splitlines()
+                     if ln.startswith("PROBE_JSON=")), "")
+        self.assertTrue(line, proc.stdout[-2000:] + proc.stderr[-2000:])
+        data = json.loads(line[len("PROBE_JSON="):])
+        self.assertTrue(data["read_ok"])
+        self.assertEqual([], data["invalid"])
+        cats = data.get("enriched_categories") or {}
+        self.assertEqual({"osm", "google_open_buildings_v3"}, set(cats))
+        self.assertIn("11_goromonzi_detail", data["layouts"])
+        self.assertIn("12_arcturus_detail", data["layouts"])
 
 
 if __name__ == "__main__":
