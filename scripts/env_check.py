@@ -9,7 +9,11 @@ def sh(cmd):
     except Exception as e:
         return f"unavailable: {e}"
 
-def main():
+def main(argv=None):
+    # --stdout-only: print versions/disk without writing tool-versions.json.
+    # Bundle mode must never rewrite that bundle-pinned file (MAP-013).
+    argv = list(sys.argv[1:] if argv is None else argv)
+    stdout_only = "--stdout-only" in argv
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     du = shutil.disk_usage(root)
     info = {
@@ -27,6 +31,9 @@ def main():
         for line in open("/proc/meminfo"):
             if line.startswith("MemTotal:"): info["memory_total_bytes"] = int(line.split()[1]) * 1024
     except OSError: pass
+    if stdout_only:
+        print(json.dumps(info, indent=1))
+        return
     out = os.path.join(root, "tool-versions.json")
     json.dump(info, open(out, "w"), indent=1)
     print(json.dumps(info, indent=1))
