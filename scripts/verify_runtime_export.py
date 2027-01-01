@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runtime_world as rw  # noqa: E402
 
 REQUIRED_TOP = ["schema_version", "export_id", "contract", "settings",
-                "source_bundles", "aoi", "chunks", "totals"]
+                "source_bundles", "aoi", "chunks", "totals", "lod"]
 REQUIRED_CHUNK_ASSETS = ["terrain", "roads", "buildings", "lineage", "chunk"]
 
 
@@ -73,6 +73,7 @@ def verify(root, manifest_rel):
     grid_set = set()
     inventory = []
     total_bytes = 0
+    heights_by_cid = {}
     for ch in chunks:
         cid = ch.get("chunk_id")
         if cid in seen_ids:
@@ -126,6 +127,8 @@ def verify(root, manifest_rel):
                     flat = [v for row in heights for v in row]
                     if flat and any(v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))) for v in flat):
                         errors.append(f"{cid}: chunk.json heights contain null/nan/inf")
+                    if len(heights) == want and all(len(r) == want for r in heights):
+                        heights_by_cid[cid] = heights
                 except Exception as e:
                     errors.append(f"{cid}: chunk.json unreadable: {e}")
     # neighbours recomputed from grid
@@ -143,6 +146,25 @@ def verify(root, manifest_rel):
         for dname in nb:
             if dname not in rw.neighbours(cx, cy):
                 errors.append(f"{cid}: unknown neighbour direction {dname}")
+    # Seam continuity: adjacent chunks must share identical edge heights
+    # (rows run south->north, columns west->east in chunk.json).
+    for ch in chunks:
+        cid = ch.get("chunk_id")
+        if cid not in heights_by_cid:
+            continue
+        nb = ch.get("neighbours") or {}
+        a = heights_by_cid[cid]
+        east = nb.get("e")
+        if east in heights_by_cid:
+            ea = [row[-1] for row in a]; eb = [row[0] for row in heights_by_cid[east]]
+            if ea != eb:
+                errors.append(f"{cid}: seam mismatch with east neighbour {east} "
+                              f"(max edge diff {max(abs(x-y) for x, y in zip(ea, eb))})")
+        north = nb.get("n")
+        if north in heights_by_cid:
+            if a[-1] != heights_by_cid[north][0]:
+                errors.append(f"{cid}: seam mismatch with north neighbour {north} "
+                              f"(max edge diff {max(abs(x-y) for x, y in zip(a[-1], heights_by_cid[north][0]))})")
     # export_id recomputation
     bundles_for_id = {k: (bundles.get(k) or {}).get("bundle_id") for k in ("source", "landcover", "buildings")}
     inventory_sorted = sorted(inventory, key=lambda e: e["chunk_id"])

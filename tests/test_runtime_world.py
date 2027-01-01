@@ -191,7 +191,7 @@ def _mini_export(tmp):
                         "chunk_size_m": rw.CHUNK_SIZE_M, "terrain_step_m": rw.TERRAIN_STEP_M},
            "settings": settings,
            "source_bundles": {k: {"bundle_id": v} for k, v in bundles.items()},
-           "aoi": {}, "chunks": chunks,
+           "aoi": {}, "lod": {"terrain": {"near_step_m": rw.TERRAIN_STEP_M}}, "chunks": chunks,
            "totals": {"chunks": len(chunks),
                       "asset_bytes_total": sum(a["size_bytes"] for c in chunks for a in c["assets"].values())}}
     mpath = os.path.join(tmp, "runtime-manifest.json")
@@ -231,6 +231,17 @@ class ManifestVerificationTest(unittest.TestCase):
         errors, _ = vr.verify(self.tmp, "runtime-manifest.json")
         self.assertTrue(any("neighbour" in e for e in errors), errors)
 
+    def test_seam_mismatch_fails(self):
+        # Corrupt one chunk's east-edge heights (and fix its manifest hash
+        # + export_id paths by leaving hashes stale: the seam error must
+        # be reported in addition to any hash error).
+        cpath = os.path.join(self.tmp, "chunks", "chunk_x0_y0", "chunk.json")
+        side = json.load(open(cpath))
+        side["terrain"]["heights_m"][0][-1] = 9999.0
+        json.dump(side, open(cpath, "w"))
+        errors, _ = vr.verify(self.tmp, "runtime-manifest.json")
+        self.assertTrue(any("seam" in e for e in errors), errors)
+
     def test_bad_export_id_fails(self):
         mpath = os.path.join(self.tmp, "runtime-manifest.json")
         man = json.load(open(mpath))
@@ -266,6 +277,40 @@ class IncrementalAndReproducibilityTest(unittest.TestCase):
     def test_synthetic_heights_flagged_not_source_facts(self):
         self.assertTrue(rw.DEFAULT_SETTINGS["building_height_is_synthetic_placeholder"])
         self.assertIn("osm", rw.DEFAULT_SETTINGS["building_height_synthetic_m"])
+
+
+class GodotHarnessTest(unittest.TestCase):
+    """Static locks for the Godot harness behaviours that the headless
+    autotest exercises dynamically (see RUNTIME_WORLD_BUILD_REPORT.md):
+    threaded chunk streaming, heightfield collision, autotest boundary
+    drive + quit codes, touch input paths, and the Android preset."""
+
+    def _read(self, rel):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_main_streamer_and_autotest(self):
+        main = self._read("godot/scripts/main.gd")
+        for needle in ("load_threaded_request", "HeightMapShape3D", "_desired_chunks",
+                       "_unload_far_chunks", "--autotest", "crossed into chunk",
+                       "get_tree().quit(0)", "get_tree().quit(1)",
+                       "--screenshot", "create_trimesh_collision"):
+            self.assertIn(needle, main, needle)
+
+    def test_player_touch_and_desktop_input(self):
+        player = self._read("godot/scripts/player.gd")
+        for needle in ("InputEventScreenTouch", "InputEventScreenDrag", "InputEventMouseMotion",
+                       "move_forward", "CharacterBody3D"):
+            self.assertIn(needle, player, needle)
+
+    def test_android_preset_and_project(self):
+        preset = self._read("godot/export_presets.cfg")
+        self.assertIn('platform="Android"', preset)
+        self.assertIn("architectures/arm64-v8a=true", preset)
+        self.assertIn('package/unique_name="org.reddust.harare"', preset)
+        project = self._read("godot/project.godot")
+        self.assertIn("gl_compatibility", project)
+        self.assertIn('run/main_scene="res://scenes/main.tscn"', project)
 
 
 def copy_settings():

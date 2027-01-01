@@ -1022,6 +1022,19 @@ def main():
                             "(*_matched_not_rendered) and re-renderable under other policies."),
             "synthetic_height_note": "height_synthetic_m values in settings are configurable rendering placeholders, not source facts.",
         },
+        "lod": {
+            "terrain": {"near_step_m": rw.TERRAIN_STEP_M,
+                        "source_nominal_resolution_m": 30,
+                        "source": "canonical SRTM elevation_srtm_aoi.tif (bilinear sampling onto the global 60 m grid)",
+                        "distant_representation": "none in v1: a 1800 m terrain chunk is 1800 triangles and the streaming radius bounds concurrently loaded chunks; a coarser distant ring can be derived from the same sidecar heights without changing the contract",
+                        "edge_sharing": "adjacent chunks share identical edge heights (global grid) and edge normals (global central differences)"},
+            "streaming": {"chunk_load_radius": settings["streaming"]["chunk_load_radius"],
+                          "loads_per_frame_budget": settings["streaming"]["loads_per_frame_budget"],
+                          "unload_hysteresis_chunks": 2,
+                          "note": "runtime policy in godot/scripts/main.gd; collision (heightfield) loads ahead of visuals"},
+            "buildings": {"lod": "none in v1 (merged chunk meshes; buildings are the dominant asset cost - see report)",
+                          "collision": "per-chunk trimesh built at load time (configurable in the runtime)"},
+        },
         "totals": {"chunks": len(chunk_entries), "asset_bytes_total": total_bytes,
                    "unique_source_features_seen": totals},
         "chunks": chunk_entries,
@@ -1032,7 +1045,7 @@ def main():
     json.dump(cache, open(cache_path, "w"), indent=1, sort_keys=True)
     print(f"export {export_id}: {len(chunk_entries)} chunks, {total_bytes} asset bytes, "
           f"rebuilt={rebuilt} reused={reused}, total {time.time()-t_start:.0f}s", flush=True)
-    print(f"manifest: artifacts/runtime_world/runtime-manifest.json")
+    print(f"manifest: {os.path.join(args.out, 'runtime-manifest.json')}")
 
 
 if __name__ == "__main__":

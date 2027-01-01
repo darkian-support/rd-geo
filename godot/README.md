@@ -32,11 +32,10 @@ projected (0,0) of `RD_GreaterHarare_TM_v1`; 1 unit = 1 m; chunks are
 ## Desktop run (from repo root, after building canonical data + export)
 
 ```bash
-python3 scripts/build_landcover.py            # (canonical pipeline: see README)
 bash scripts/run_all.sh --bundle              # canonical GIS products (or your existing derived/ tree)
 python3 scripts/export_runtime_world.py       # full-AOI export -> artifacts/runtime_world/
 python3 scripts/verify_runtime_export.py --root . --manifest artifacts/runtime_world/runtime-manifest.json
-python3 scripts/prepare_godot_world.py --centre-spawn central_harare --radius 2   # 5x5 chunks -> godot/runtime_world/
+python3 scripts/prepare_godot_world.py --centre-spawn central_harare --radius 2 --extra-spawn goromonzi_eastern_corridor --extra-radius 1
 godot --headless --path godot --import        # import subset GLBs (Godot 4.7 binary named `godot`)
 godot --path godot                            # play: click captures mouse; 1-4 teleport spawns
 ```
@@ -55,19 +54,29 @@ User args go after `--`: `--spawn=central_harare|chitungwiza|goromonzi_eastern_c
 ## Android debug APK
 
 Prerequisites: Godot 4.7 export templates installed (Editor → Manage
-Export Templates), a JDK, and the Android SDK (set the SDK path in Editor
-Settings → Export → Android, or `ANDROID_SDK_ROOT` for CLI exports).
-Then, with the test-region subset prepared and imported as above:
+Export Templates), JDK 17, and the Android SDK (set
+`export/android/android_sdk_path` and `export/android/jdk_path` in
+Editor Settings → Export → Android, or `ANDROID_SDK_ROOT`/`JAVA_HOME`
+for CLI exports; the debug keystore is generated locally by Godot or
+`keytool` and is never committed). Then, with the test-region subset
+prepared and imported as above:
 
 ```bash
 godot --headless --path godot --export-debug "Android" godot/build/red-dust-debug.apk
 ```
 
-`export_presets.cfg` (committed) defines the debug preset; APKs are
-gitignored (`*.apk`, `godot/build/`). No Android device was attached to
-the Ticket 008 runner — phone performance is **not** claimed; see
-`docs/reports/RUNTIME_WORLD_BUILD_REPORT.md` for the measured desktop
-numbers and the exact APK build evidence/blocker.
+`export_presets.cfg` (committed) defines the debug preset
+(`org.reddust.harare`, arm64-v8a, minSdk from the template); APKs are
+gitignored (`*.apk`, `godot/build/`).
+
+Built and verified in Ticket 008: Godot 4.7.stable templates, Android
+SDK command-line tools with platform/build-tools 35, JDK 17 produced
+`godot/build/red-dust-debug.apk` (66,647,833 bytes, SHA-256
+`566d8c09b92d0d054f05fac6b44e3e5b51da769f87f11b9f43c4ab2d90ca4449`,
+apksigner v2/v3 "Verifies", arm64 only). **No Android device was
+attached to the runner** (`adb devices` empty): the APK has not been
+installed/run on hardware, and phone FPS/memory/touch behaviour are
+**not** claimed — see `docs/reports/RUNTIME_WORLD_BUILD_REPORT.md`.
 
 ## Notes / limitations
 
