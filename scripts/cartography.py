@@ -117,11 +117,13 @@ RENDERED_ROAD_CLASSES = list(PRESENT_HIGHWAY_CLASSES)
 
 # --- WorldCover (ESA WorldCover 10 m 2021 v200, CC BY 4.0) ------------------
 # Classes observed inside the AOI (Ticket 003/005 + Ticket 006 rebuild):
-# 10,20,30,40,50,60,80,90. Publisher codes 70/95/100 do not occur in the AOI;
-# the canonical legend shows only classes present (compact curated legend),
-# with publisher names/RGBs unchanged - the raster itself is not recoded.
+# 10,20,30,40,50,60,80,90. Publisher codes 70/95/100 do not occur in the AOI.
+# The QGIS paletted renderer keeps the FULL publisher legend (11 classes,
+# Ticket 003 contract asserted by tests/test_landcover.py); the three absent
+# classes are harmless phantom entries in inland Zimbabwe, as the Ticket 005
+# audit recorded. The raster itself is never recoded either way.
 WC_CLASSES_PRESENT_IN_AOI = [10, 20, 30, 40, 50, 60, 80, 90]
-WC_LEGEND_PRESENT = [c for c in WC_PUBLISHER_LEGEND if c["code"] in WC_CLASSES_PRESENT_IN_AOI]
+WC_RENDERER_LEGEND = list(WC_PUBLISHER_LEGEND)
 WC_ATTRIBUTION = ("Land cover: \u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel "
                   "data (2021) processed by ESA WorldCover consortium (ESA WorldCover 10 m 2021 v200, "
                   "CC BY 4.0). Reference year 2021 - not current land cover.")
@@ -229,7 +231,7 @@ LAYOUTS = [
         "subtitle": "ESA WorldCover 10 m 2021 v200 categorical classes (nearest-neighbour, not interpolated) \u2022 roads/water/settlements for orientation",
         "extent": AOI_EXTENT_PADDED, "scale_seg_m": 10000.0,
         "layers": ["landcover", "hydro_waterways", "transport_roads", "settlements_places", "aoi_project_v1"],
-        "attribution": WC_ATTRIBUTION + "\nVectors: " + ATTR_OSM + ". Legend lists only classes present in the AOI (publisher codes/names/colours unchanged).",
+        "attribution": WC_ATTRIBUTION + "\nVectors: " + ATTR_OSM + ". Full publisher legend (codes 70/95/100 do not occur in this AOI).",
         "note": None,
     },
     {

@@ -246,7 +246,7 @@ if "landcover" in LAYERS:
     lc_layer = LAYERS["landcover"]
     lc_classes = [QgsPalettedRasterRenderer.Class(
         c["code"], QColor(c["rgb"][0], c["rgb"][1], c["rgb"][2], 255),
-        f'{c["code"]} {c["name"]}') for c in C.WC_LEGEND_PRESENT]
+        f'{c["code"]} {c["name"]}') for c in C.WC_RENDERER_LEGEND]
     lc_renderer = QgsPalettedRasterRenderer(lc_layer.dataProvider(), 1, lc_classes)
     lc_renderer.setNodataColor(QColor(0, 0, 0, 0))
     lc_layer.setRenderer(lc_renderer)
