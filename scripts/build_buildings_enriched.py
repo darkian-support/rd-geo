@@ -40,7 +40,7 @@ publisher tile itself is preserved unchanged in the source bundle.
 Coverage statistics (data/derived/building_integration_info.json) use
 feature centroids in the metric CRS: 3 km anchor circles (overlapping,
 comparable with Ticket 005) and a nearest-anchor subregion partition
-(5 km, rural remainder beyond) with 100 m-grid subregion areas.
+(10 km, rural remainder beyond) with 100 m-grid subregion areas.
 """
 import csv
 import gzip
@@ -232,7 +232,7 @@ class Counters:
 
 def subregion_areas_km2(aoi_geom, anchors_xy):
     """100 m grid approximation of partition areas inside the AOI."""
-    minx, miny, maxx, maxy = aoi_geom.GetEnvelope()
+    minx, maxx, miny, maxy = aoi_geom.GetEnvelope()  # OGR order (minx, maxx, miny, maxy)
     counts = {s: 0 for s in B.SUBREGIONS}
     y = miny + 50.0
     while y < maxy:
@@ -526,7 +526,7 @@ def main():
     ]
     lyr_ext = create_layer(ds, B.EXTERNAL_LAYER, ogr.wkbMultiPolygon, ext_fields)
     lyr_enr = create_layer(ds, B.ENRICHED_LAYER, ogr.wkbMultiPolygon, enl_fields)
-    lyr_exc = create_layer(ds, B.EXCLUSIONS_LAYER, ogr.wkbPoint, exc_fields)
+    lyr_exc = create_layer(ds, B.EXCLUSIONS_LAYER, ogr.wkbPoint25D, exc_fields)
     defn_ext, defn_enr, defn_exc = lyr_ext.GetLayerDefn(), lyr_enr.GetLayerDefn(), lyr_exc.GetLayerDefn()
 
     # Bulk writes run in one transaction per layer: without this the GPKG
@@ -724,7 +724,7 @@ def main():
         "anchor_3km_centroid_counts": counters.anchor3,
         "subregions": subregions,
         "subregion_method": ("feature centroid assigned to nearest settlement "
-                             "anchor when within 5000 m, else rural_remainder; "
+                             "anchor when within 10000 m, else rural_remainder; "
                              "subregion AOI areas from 100 m grid centres inside "
                              "the AOI polygon (approximation)"),
         "layers": {

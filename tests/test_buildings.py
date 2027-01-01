@@ -174,8 +174,8 @@ class PolicyLogicTest(unittest.TestCase):
         # Within 5 km of Norton anchor (index 3 -> 60000).
         self.assertEqual("norton_western_corridor",
                          B.assign_subregion(60000.0 + 4000.0, 0.0, anchors))
-        # Equidistant-ish between anchors 0 and 1 but >5km from both -> rural.
-        self.assertEqual("rural_remainder", B.assign_subregion(10000.0, 0.0, anchors))
+        # >10km from every anchor -> rural remainder.
+        self.assertEqual("rural_remainder", B.assign_subregion(10000.0, 15000.0, anchors))
         # Nearest anchor wins inside overlapping radius.
         anchors2 = {"Harare": (0.0, 0.0), "Chitungwiza": (6000.0, 0.0)}
         self.assertEqual("chitungwiza", B.assign_subregion(5500.0, 0.0, anchors2))

@@ -88,7 +88,11 @@ SOURCE_DATE_OSM = "2026-12-30"
 # Subregion partition (documented in docs/DATA_MODEL.md): a feature belongs
 # to the subregion of its nearest settlement anchor when its centroid is
 # within SUBREGION_RADIUS_M of that anchor, otherwise to the rural remainder.
-SUBREGION_RADIUS_M = 5000.0
+# 10 km captures town extents (Harare's built-up area extends well beyond a
+# 5 km core); this is a reporting partition only, not an AOI definition -
+# the separate 3 km anchor-circle table remains the Ticket-005-comparable
+# measure.
+SUBREGION_RADIUS_M = 10000.0
 ANCHOR3KM_RADIUS_M = 3000.0
 # anchor key -> (subregion key, display handled in reports)
 ANCHORS = ["Harare", "Chitungwiza", "Epworth", "Norton", "Ruwa",
