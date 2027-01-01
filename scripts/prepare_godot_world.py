@@ -34,6 +34,9 @@ def main():
     ap.add_argument("--centre-spawn", default="central_harare")
     ap.add_argument("--centre-chunk", default=None)
     ap.add_argument("--radius", type=int, default=2, help="Chebyshev chunk radius (2 -> 5x5)")
+    ap.add_argument("--extra-spawn", action="append", default=[],
+                    help="also copy a radius neighbourhood around this spawn (repeatable)")
+    ap.add_argument("--extra-radius", type=int, default=1)
     args = ap.parse_args()
     root = os.path.abspath(args.root)
     src_root = os.path.join(root, args.export_root)
@@ -55,11 +58,20 @@ def main():
             raise SystemExit(f"spawn {args.centre_spawn!r} not in manifest spawns "
                              f"{[s['name'] for s in man.get('spawns', [])]}")
         ccx, ccy = rw.parse_chunk_id(spawn["chunk_id"])
+    centres = [(ccx, ccy, args.radius)]
+    for extra in args.extra_spawn:
+        esp = next((s for s in man.get("spawns", []) if s["name"] == extra), None)
+        if esp is None:
+            raise SystemExit(f"extra spawn {extra!r} not in manifest spawns")
+        ex, ey = rw.parse_chunk_id(esp["chunk_id"])
+        centres.append((ex, ey, args.extra_radius))
     wanted = {}
     for ch in man["chunks"]:
         cx, cy = ch["chunk_grid"]
-        if abs(cx - ccx) <= args.radius and abs(cy - ccy) <= args.radius:
-            wanted[ch["chunk_id"]] = ch
+        for (mx, my, rad) in centres:
+            if abs(cx - mx) <= rad and abs(cy - my) <= rad:
+                wanted[ch["chunk_id"]] = ch
+                break
     if not wanted:
         raise SystemExit("no chunks selected")
     dest = os.path.join(root, args.dest)
@@ -77,7 +89,7 @@ def main():
     subset = dict(man)
     subset["chunks"] = [wanted[k] for k in sorted(wanted)]
     subset["subset_note"] = (f"Godot test-region subset copied by scripts/prepare_godot_world.py: "
-                             f"Chebyshev radius {args.radius} around chunk_x{ccx}_y{ccy} "
+                             f"chunk neighbourhoods (centre,radius)={centres} "
                              f"({len(wanted)} of {len(man['chunks'])} full-export chunks); "
                              f"the full AOI export remains authoritative in artifacts/runtime_world/.")
     subset["totals"] = {"chunks": len(wanted),

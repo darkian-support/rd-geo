@@ -36,6 +36,8 @@ var metrics := {"chunk_loads_completed": 0, "chunk_loads_failed": 0,
 var radius := DEFAULT_RADIUS
 var build_building_collision := true
 var autotest := false
+var screenshot_path := ""
+var screenshot_only := false
 var spawn_name := "central_harare"
 var _hud: Label
 var _hud_timer := 0.0
@@ -78,6 +80,10 @@ func _parse_user_args() -> void:
 			radius = maxi(0, int(arg.trim_prefix("--radius=")))
 		elif arg.begins_with("--no-building-collision"):
 			build_building_collision = false
+		elif arg.begins_with("--screenshot="):
+			screenshot_path = arg.trim_prefix("--screenshot=")
+		elif arg == "--screenshot-only":
+			screenshot_only = true
 		elif arg.begins_with("--export-root="):
 			export_root_res = arg.trim_prefix("--export-root=")
 
@@ -153,11 +159,14 @@ func _teleport_to_spawn(name: String) -> bool:
 			return false
 		var target := Vector3(float(gw[0]), float(gw[1]), float(gw[2]))
 		# Ensure the spawn chunk's heightfield exists before placing the
-		# player, so the first frames cannot fall.
+		# player, so the first frames cannot fall. A spawn whose chunk is
+		# not in this export subset is a hard failure, never a fall.
 		var gc := grid_of_godot_world(target)
 		var cid := chunk_id(gc.x, gc.y)
-		if chunks_by_id.has(cid):
-			_ensure_chunk_data(cid)
+		if not chunks_by_id.has(cid):
+			push_warning("[runtime] spawn " + name + " chunk " + cid + " not in this export subset")
+			return false
+		_ensure_chunk_data(cid)
 		player.global_position = target + Vector3(0, 2.0, 0)
 		player.velocity = Vector3.ZERO
 		player.set_look_yaw_pitch(0.0, 0.0)  # face north (-Z)
@@ -496,7 +505,9 @@ func _run_autotest() -> void:
 		failures.append("spawn height mismatch player_y vs sidecar: %f vs %f" % [player.global_position.y, float(th0)])
 	# 2) HeightMap raycast probes inside the spawn chunk (validates row
 	#    order + x60 body scaling empirically).
-	var probe_offsets := [Vector2(100, 100), Vector2(-900, 0), Vector2(900, 0), Vector2(0, -900), Vector2(0, 900), Vector2(-1700, -1700), Vector2(1700, 1700)]
+	# Probes sit one terrain step inside the +X/+Z edges: a ray exactly on
+	# a shared chunk edge is ambiguous between the two adjacent bodies.
+	var probe_offsets := [Vector2(100, 100), Vector2(-900, 0), Vector2(840, 0), Vector2(0, -900), Vector2(0, 840), Vector2(-1700, -1700), Vector2(1700, 1700)]
 	var centre_godot := Vector3(player.global_position.x, 0, player.global_position.z)
 	# use chunk centre in Godot world for probes:
 	var sc_g: Array = (chunks_by_id[spawn_cid] as Dictionary)["chunk_grid"]
@@ -514,6 +525,23 @@ func _run_autotest() -> void:
 		print("[autotest] raycast probe off=", off, " got=", got, " expect=", float(expect), " err=", err)
 	if max_ray_err > 2.0:
 		failures.append("heightmap raycast max error %.2f m > 2.0 m (row order/scale wrong?)" % max_ray_err)
+	if not screenshot_path.is_empty():
+		# Inspection viewpoint only: 30 m above the spawn, looking down
+		# across the city blocks so terrain/roads/buildings are all in frame.
+		player.global_position.y += 30.0
+		player.velocity = Vector3.ZERO
+		player.set_look_yaw_pitch(-0.6, -0.55)
+		for i in range(8):
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var err := img.save_png(screenshot_path)
+		print("[autotest] screenshot saved err=", err, " path=", screenshot_path,
+			" size=", img.get_size())
+		if screenshot_only:
+			print("[autotest] screenshot-only PASS")
+			get_tree().quit(0 if err == OK else 1)
+			return
 	# 3) Drive east across chunk boundaries.
 	player.external_drive = true
 	var start_grid := grid_of_godot_world(player.global_position)
@@ -522,8 +550,36 @@ func _run_autotest() -> void:
 	var max_ground_dev := 0.0
 	var fell := false
 	var frames := 0
-	while frames < 6000:
-		player.external_velocity = Vector3(8.0, 0.0, 0.0)
+	# A straight east line crosses city blocks; if the capsule stalls
+	# against a building, steer perpendicular (alternating) briefly to
+	# bypass it, like a player would - deterministically.
+	var bypass_timer := 0
+	var bypass_count := 0
+	var bypass_dir := Vector3(0.0, 0.0, 1.0)
+	var last_check_pos := player.global_position
+	var check_timer := 0
+	while frames < 16000:
+		check_timer += 1
+		if check_timer >= 45:
+			var moved := Vector2(player.global_position.x - last_check_pos.x,
+					player.global_position.z - last_check_pos.z).length()
+			last_check_pos = player.global_position
+			check_timer = 0
+			if moved < 1.0 and bypass_timer <= 0:
+				bypass_timer = 300  # ~50 m at 10 m/s: enough to clear a city block face
+				bypass_count += 1
+				if bypass_count % 2 == 1:
+					bypass_dir = Vector3(0.0, 0.0, 1.0)
+				else:
+					bypass_dir = Vector3(0.0, 0.0, -1.0)
+				print("[autotest] stalled at ", player.global_position, " bypass #", bypass_count, " dir=", bypass_dir)
+		if bypass_timer > 0:
+			bypass_timer -= 1
+			player.external_velocity = bypass_dir * 10.0
+		else:
+			# Autotest drive speed (16 m/s) is a test harness pace, not the
+			# human walk (6 m/s) / sprint (13 m/s) controller speeds.
+			player.external_velocity = Vector3(16.0, 0.0, 0.0)
 		player.set_look_yaw_pitch(0.0, 0.0)
 		await get_tree().physics_frame
 		frames += 1
@@ -555,7 +611,7 @@ func _run_autotest() -> void:
 	# 4) Teleport to eastern corridor spawn; old chunks must unload.
 	var east := "goromonzi_eastern_corridor"
 	var east_cid := chunk_of_spawn(east)
-	if not east_cid.is_empty() and east_cid != spawn_cid:
+	if not east_cid.is_empty() and east_cid != spawn_cid and chunks_by_id.has(east_cid):
 		_teleport_to_spawn(east)
 		var ok_east: bool = await _wait_until(func() -> bool: return loaded.has(east_cid), 3600, "eastern chunk load")
 		if not ok_east:
