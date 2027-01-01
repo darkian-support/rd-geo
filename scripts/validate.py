@@ -8,7 +8,9 @@ from osgeo import ogr, osr, gdal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gpkg_crs  # noqa: E402  (stdlib SQLite GeoPackage CRS metadata checker)
 import landcover as lcmod  # noqa: E402  (ESA WorldCover legend/inspection, Ticket 003)
+import buildings as bmod  # noqa: E402  (Google Open Buildings V3, Ticket 007)
 from verify_landcover_bundle import verify_landcover  # noqa: E402
+from verify_building_bundle import verify_buildings  # noqa: E402
 
 ogr.UseExceptions(); gdal.UseExceptions()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -189,6 +191,95 @@ def landcover_section():
     return out
 
 
+def buildings_section(stats):
+    """Ticket 007: verify the building source bundle (when its manifest is
+    present) and cross-check the enriched GeoPackage layers against
+    data/derived/building_integration_info.json. Preservation guarantee:
+    the enriched layer must contain every canonical OSM building exactly
+    once (origin=osm, by source_feature_id), with unique feature ids and
+    a recorded licence on every row."""
+    man_path = os.path.join(ROOT, "data/building-source-manifest.json")
+    info_path = os.path.join(DER, "building_integration_info.json")
+    out = {"manifest_present": os.path.exists(man_path),
+           "info_present": os.path.exists(info_path)}
+    required_new = [bmod.EXTERNAL_LAYER, bmod.ENRICHED_LAYER, bmod.EXCLUSIONS_LAYER]
+    if out["manifest_present"]:
+        errs, man = verify_buildings(ROOT, man_path)
+        for e in errs:
+            errors.append(f"building source bundle: {e}")
+        if man is not None:
+            out["bundle_id"] = man.get("bundle_id")
+            out["product"] = (man.get("product") or {}).get("name")
+            out["licence_elected"] = (man.get("product") or {}).get("licence_elected")
+        for rl in required_new:
+            if rl not in stats:
+                errors.append(f"building bundle present but canonical layer {rl} missing "
+                              "(run scripts/build_buildings_enriched.py)")
+    if out["info_present"]:
+        info = json.load(open(info_path))
+        out["counts"] = info.get("counts")
+        out["dedup"] = info.get("dedup_policy")
+        out["anchor_3km_centroid_counts"] = info.get("anchor_3km_centroid_counts")
+        for layer_name, expected in (info.get("layers") or {}).items():
+            actual = (stats.get(layer_name) or {}).get("feature_count")
+            if actual is not None and actual != expected:
+                errors.append(f"layer {layer_name}: feature_count {actual} != "
+                              f"building_integration_info {expected}")
+        gpkg = os.path.join(DER, "canonical.gpkg")
+        if os.path.exists(gpkg) and bmod.ENRICHED_LAYER in stats:
+            ds = ogr.Open(gpkg)
+            lyr = ds.GetLayerByName(bmod.ENRICHED_LAYER)
+            origins = {}; seen_ids = set(); dup_ids = 0; no_licence = 0
+            osm_refs = set()
+            fi_fid = lyr.GetLayerDefn().GetFieldIndex("feature_id")
+            fi_origin = lyr.GetLayerDefn().GetFieldIndex("origin")
+            fi_lic = lyr.GetLayerDefn().GetFieldIndex("source_licence")
+            fi_sfid = lyr.GetLayerDefn().GetFieldIndex("source_feature_id")
+            lyr.ResetReading()
+            for f in lyr:
+                fid = f.GetField(fi_fid) if fi_fid >= 0 else None
+                if fid in seen_ids:
+                    dup_ids += 1
+                elif fid:
+                    seen_ids.add(fid)
+                origin = f.GetField(fi_origin) if fi_origin >= 0 else None
+                origins[origin] = origins.get(origin, 0) + 1
+                if origin == bmod.ORIGIN_OSM:
+                    osm_refs.add(f.GetField(fi_sfid) if fi_sfid >= 0 else None)
+                if not (f.GetField(fi_lic) if fi_lic >= 0 else None):
+                    no_licence += 1
+            out["enriched_origins"] = origins
+            if dup_ids:
+                errors.append(f"enriched layer: {dup_ids} duplicate feature_id values")
+            if no_licence:
+                errors.append(f"enriched layer: {no_licence} rows without source_licence")
+            unknown = set(origins) - {bmod.ORIGIN_OSM, bmod.ORIGIN_GOOGLE}
+            if unknown:
+                errors.append(f"enriched layer: unexpected origin values {sorted(unknown, key=str)}")
+            blyr = ds.GetLayerByName("buildings")
+            if blyr is not None:
+                brefs = set(); blyr.ResetReading()
+                fi_oid = blyr.GetLayerDefn().GetFieldIndex("osm_id")
+                for f in blyr:
+                    brefs.add(str(f.GetField(fi_oid)) if fi_oid >= 0 else None)
+                osm_refs_str = {str(r) for r in osm_refs}
+                out["osm_preservation"] = {
+                    "canonical_buildings": len(brefs),
+                    "enriched_osm_origin": len(osm_refs_str),
+                    "sets_equal": brefs == osm_refs_str,
+                }
+                if brefs != osm_refs_str:
+                    errors.append("enriched osm-origin source_feature_id set != "
+                                  "canonical buildings osm_id set (OSM layer not preserved 1:1)")
+            ds = None
+        a3 = (info.get("anchor_3km_centroid_counts") or {}).get("enriched") or {}
+        for anchor in ("Goromonzi", "Arcturus"):
+            if a3.get(anchor, 0) == 0:
+                errors.append(f"enriched buildings still zero within 3 km of {anchor} "
+                              "(Ticket 007 acceptance not met)")
+    return out
+
+
 def intermediate_invalid():
     inter = os.path.join(DER, "intermediate"); out = {}
     if not os.path.isdir(inter): return out
@@ -244,6 +335,7 @@ def main():
         "intermediate_prepair_layers": intermediate_invalid(),
         "rasters": raster_aoi_coverage(),
         "landcover": landcover_section(),
+        "buildings": buildings_section(stats),
         "roads_oneway_preservation_sample": road_oneway,
         "warnings": warnings, "errors": errors,
     }
@@ -295,6 +387,27 @@ def main():
             lines.append(f"| {row['code']} | {row['name']} | {row['pixels']} | {row['area_km2_est']} |")
     else:
         lines.append("- no canonical land-cover raster present (see landcover_section in scripts/validate.py)")
+    bd = report.get("buildings") or {}
+    lines += ["", "## Buildings (Ticket 007: OSM + Google Open Buildings V3 enriched)", ""]
+    if bd.get("manifest_present"):
+        lines += [f"- Building source bundle: `{bd.get('bundle_id')}` ({bd.get('product')}, "
+                  f"licence elected {bd.get('licence_elected')})",
+                  f"- Enriched origins: {bd.get('enriched_origins')}; OSM preservation: "
+                  f"`{bd.get('osm_preservation')}`",
+                  f"- Dedup: `{bd.get('dedup')}`", ""]
+        a3 = bd.get("anchor_3km_centroid_counts") or {}
+        lines += ["Centroid-within-3 km counts (overlapping anchor circles):", "",
+                  "| Anchor | OSM | Google raw | Google kept | Enriched |",
+                  "|---|---|---|---|---|"]
+        for nm in ("Harare", "Chitungwiza", "Epworth", "Norton", "Ruwa",
+                   "Domboshava", "Goromonzi", "Arcturus"):
+            lines.append(f"| {nm} | {(a3.get('osm') or {}).get(nm)} | "
+                         f"{(a3.get('google_raw') or {}).get(nm)} | "
+                         f"{(a3.get('google_kept') or {}).get(nm)} | "
+                         f"{(a3.get('enriched') or {}).get(nm)} |")
+        lines.append("")
+    else:
+        lines.append("- no building source manifest present (see buildings_section in scripts/validate.py)")
     lines += ["", "## Roads oneway preservation (sample)", "", f"`{road_oneway}`", "",
               "## Warnings", ""] + ([f"- {w}" for w in report["warnings"]] or ["- none"])
     lines += ["", "## Errors", ""] + ([f"- {e}" for e in errors] or ["- none"])

@@ -48,14 +48,17 @@ class StaticOrderingTest(unittest.TestCase):
     def test_bundle_verification_before_any_mutating_command(self):
         v_src = _first_exec(self.text, "scripts/verify_source_bundle.py")
         v_lc = _first_exec(self.text, "scripts/verify_landcover_bundle.py")
+        v_bldg = _first_exec(self.text, "scripts/verify_building_bundle.py")
         self.assertGreaterEqual(v_src, 0)
         self.assertGreater(v_lc, v_src)
+        self.assertGreater(v_bldg, v_lc)
         for mutating in ("scripts/env_check.py", "scripts/fetch_sources.py",
                          "scripts/fetch_landcover.py", "scripts/build_aoi.py",
-                         "scripts/build_landcover.py", "unzip -o"):
+                         "scripts/build_landcover.py", "unzip -o",
+                         "scripts/build_buildings_enriched.py"):
             idx = _first_exec(self.text, mutating)
             self.assertGreaterEqual(idx, 0, mutating)
-            self.assertLess(v_lc, idx, f"{mutating} executes before bundle verification")
+            self.assertLess(v_bldg, idx, f"{mutating} executes before bundle verification")
 
     def test_bundle_branch_never_executes_fetch_or_env_check(self):
         start = self.text.index('if [ "$MODE" = bundle ]')
@@ -64,9 +67,11 @@ class StaticOrderingTest(unittest.TestCase):
         execs = "\n".join(s for _, s in _exec_lines(branch))
         self.assertIn("verify_source_bundle.py", execs)
         self.assertIn("verify_landcover_bundle.py", execs)
+        self.assertIn("verify_building_bundle.py", execs)
         self.assertNotIn("env_check.py", execs)
         self.assertNotIn("fetch_sources.py", execs)
         self.assertNotIn("fetch_landcover.py", execs)
+        self.assertNotIn("fetch_buildings.py", execs)
         self.assertNotIn("curl", execs)
 
     def test_explicit_modes_and_no_silent_default_fetch(self):
@@ -83,14 +88,15 @@ class StaticOrderingTest(unittest.TestCase):
 
 
 SANDBOX_SCRIPTS = ["run_all.sh", "verify_source_bundle.py", "verify_landcover_bundle.py",
-                   "landcover.py", "gpkg_crs.py", "metric_crs.py"]
+                   "verify_building_bundle.py", "landcover.py", "buildings.py",
+                   "gpkg_crs.py", "metric_crs.py"]
 
 
 def _sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def _make_sandbox(root, source_ok, landcover_present):
+def _make_sandbox(root, source_ok, landcover_present, building_present=False):
     os.makedirs(os.path.join(root, "scripts"))
     os.makedirs(os.path.join(root, "data", "raw", "landcover"))
     for name in SANDBOX_SCRIPTS:
@@ -129,6 +135,47 @@ def _make_sandbox(root, source_ok, landcover_present):
         }
         with open(os.path.join(root, "data/landcover-source-manifest.json"), "w") as f:
             json.dump(lc_manifest, f)
+    if building_present:
+        import buildings as bmod
+        identities = [{"name": "193_buildings.csv.gz", "size_bytes": 10,
+                       "sha256": "0" * 64}]
+        bldg_manifest = {
+            "schema_version": "1.0.0",
+            "bundle_id": bmod.compute_bundle_id(identities),
+            "required_source_ids": [bmod.SOURCE_ID],
+            "sources": [{"source_id": bmod.SOURCE_ID, "licence": "CC BY 4.0 (elected)"}],
+            "product": {"name": bmod.PRODUCT_NAME, "version": "v3", "tile": "193",
+                        "licence": "CC BY 4.0", "licence_elected": "CC BY 4.0",
+                        "licence_dual": "CC BY 4.0 or ODbL v1.0",
+                        "attribution": bmod.ATTRIBUTION,
+                        "confidence_thresholds_cell_193": {
+                            "s2_token": "193",
+                            "confidence_threshold_90pct_precision": 0.755},
+                        "tiles": [{"tile": "193",
+                                   "path": "data/raw/buildings/193_buildings.csv.gz"}]},
+            "files": [{"source_id": bmod.SOURCE_ID,
+                       "path": "data/raw/buildings/193_buildings.csv.gz",
+                       "kind": "source", "tile": "193", "size_bytes": 10,
+                       "sha256": "0" * 64, "required": True},
+                      {"source_id": bmod.SOURCE_ID,
+                       "path": "data/raw/buildings/score_thresholds_s2_level_4.csv",
+                       "kind": "metadata", "size_bytes": 10,
+                       "sha256": "0" * 64, "required": True},
+                      {"source_id": bmod.SOURCE_ID,
+                       "path": "data/raw/buildings/tiles.geojson",
+                       "kind": "metadata", "size_bytes": 10,
+                       "sha256": "0" * 64, "required": True},
+                      {"source_id": bmod.SOURCE_ID,
+                       "path": "data/raw/buildings/google_open_buildings_documentation.html",
+                       "kind": "documentation", "size_bytes": 10,
+                       "sha256": "0" * 64, "required": True}],
+        }
+        # bundle_id must match the full file list for the identity recompute.
+        bldg_manifest["bundle_id"] = bmod.compute_bundle_id(
+            [{"name": os.path.basename(f["path"]), "size_bytes": f["size_bytes"],
+              "sha256": f["sha256"]} for f in bldg_manifest["files"]])
+        with open(os.path.join(root, "data/building-source-manifest.json"), "w") as f:
+            json.dump(bldg_manifest, f)
 
 
 def _hash(path):
@@ -136,14 +183,16 @@ def _hash(path):
 
 
 class FunctionalFailClosedTest(unittest.TestCase):
-    def _run_sandbox(self, source_ok, landcover_present):
+    def _run_sandbox(self, source_ok, landcover_present, building_present=False):
         tmp = tempfile.TemporaryDirectory()
         root = tmp.name
-        _make_sandbox(root, source_ok, landcover_present)
+        _make_sandbox(root, source_ok, landcover_present, building_present)
         pins = ["tool-versions.json", "data/manifest.json",
                 "data/source-bundle-manifest.json"]
         if landcover_present:
             pins.append("data/landcover-source-manifest.json")
+        if building_present:
+            pins.append("data/building-source-manifest.json")
         before = {p: _hash(os.path.join(root, p)) for p in pins}
         proc = subprocess.run(["bash", "scripts/run_all.sh", "--bundle"],
                               cwd=root, capture_output=True, text=True, timeout=120)
@@ -169,6 +218,15 @@ class FunctionalFailClosedTest(unittest.TestCase):
         self.assertIn("verification FAILED", proc.stdout + proc.stderr)
         self.assertEqual(before, after)
         self.assertFalse(extracted)  # no unzip/extraction happened
+        self.assertFalse(derived)
+
+    def test_corrupt_building_bundle_fails_before_mutation(self):
+        proc, before, after, extracted, derived = self._run_sandbox(
+            source_ok=True, landcover_present=False, building_present=True)
+        self.assertNotEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        self.assertIn("verification FAILED", proc.stdout + proc.stderr)
+        self.assertEqual(before, after)
+        self.assertFalse(extracted)
         self.assertFalse(derived)
 
 

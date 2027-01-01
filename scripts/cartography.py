@@ -17,8 +17,9 @@ Findings addressed (docs/reports/MAP_AUDIT_FINDINGS.json):
           (SETTLEMENT_LABEL_*), persisted by make_qgis_maps.py.
   MAP-002 coverage layout showed no footprints -> layout 04 uses
           scripts/build_coverage_footprints.py output.
-  MAP-006 eastern building gap -> honest WorldCover built-up context layer
-          (scripts/build_eastern_builtup_context.py), never footprints.
+  MAP-006 eastern building gap -> WorldCover built-up context layer (never
+          footprints); Ticket 007 adds the enriched Google/OSM buildings
+          layer and Goromonzi/Arcturus detail layouts 11-12 on top.
 """
 import os
 import sys
@@ -140,10 +141,32 @@ ATTR_SRTM = ("SRTM elevation/hillshade (NASA, public domain) via BGS Zimbabwe Op
 ATTR_BGS = "BGS Zimbabwe Open GIS Data, Zenodo 10.5281/zenodo.17425387 (CC BY 4.0 record)"
 CRS_LABEL = ("CRS: RD_GreaterHarare_TM_v1 - project transverse Mercator, lat_0=-17.85, lon_0=31.10, "
              "k=1, WGS84 (custom TM centred on AOI); units: metres")
-EASTERN_GAP_NOTE = ("Eastern building gap (MAP-006): pinned OSM (2026-12-30) and the BGS OSM copy "
-                    "contain zero building footprints within 3 km of Goromonzi/Arcturus. Rust patches = "
-                    "ESA WorldCover 2021 built-up 10 m pixels (settlement-extent context), NOT footprints. "
-                    "None fabricated.")
+# Ticket 007: the MAP-006 eastern gap is closed for the enriched layer by the
+# acquired Google source (measured counts in
+# docs/reports/BUILDING_FOOTPRINT_INTEGRATION_REPORT.md). The rust WorldCover
+# context remains labelled context, never footprints.
+EASTERN_ENRICHED_NOTE = ("Eastern buildings (Ticket 007): warm polygons = OSM-origin footprints "
+                         "(pinned 2026-12-30, ODbL); teal polygons = Google-only external footprints "
+                         "(Google Open Buildings V3, CC BY 4.0, confidence >= 0.755), deduplicated "
+                         "against OSM by polygon-overlap/centroid matching (OSM geometry wins; "
+                         "IoU alone calibrated out - see integration report). Rust patches = ESA "
+                         "WorldCover 2021 built-up 10 m pixels (context), NOT footprints. Google "
+                         "footprints are model-derived roofprints (inference 2023-05), not surveyed "
+                         "ground truth.")
+EASTERN_GAP_NOTE = EASTERN_ENRICHED_NOTE
+ATTR_GOOGLE_OB = ("External footprints: Google Open Buildings V3 tile 193 (Google Research, "
+                  "CC BY 4.0 elected from the publisher dual CC BY 4.0/ODbL licence; "
+                  "inference 2023-05; enriched layer confidence >= 0.755) - model-derived "
+                  "roofprints, not surveyed ground-truth footprints")
+# Building symbology (Ticket 007): warm = OSM origin, teal = Google-only external.
+BUILDING_OSM_FILL = (224, 206, 184, 235)
+BUILDING_OSM_EDGE = (112, 92, 70)
+BUILDING_GOOGLE_FILL = (72, 170, 178, 235)
+BUILDING_GOOGLE_EDGE = (18, 84, 98)
+BUILDING_ORIGIN_LABELS = {
+    "osm": "Buildings - OSM origin (ODbL)",
+    "google_open_buildings_v3": "Buildings - Google-only external (CC BY 4.0)",
+}
 
 # --- Settlement anchors (metric CRS, measured from aoi_info.json) -----------
 SETTLEMENT_ANCHORS_METRIC = {
@@ -196,11 +219,11 @@ LAYOUTS = [
     {
         "name": "02_central_greater_harare",
         "title": "Central Harare \u2014 Streets and Buildings",
-        "subtitle": "Native 10 m Sentinel-2 (B4/B3/B2) \u2022 OSM roads/buildings/POIs \u2022 Harare CBD neighbourhood scale",
+        "subtitle": "Native 10 m Sentinel-2 (B4/B3/B2) \u2022 enriched buildings (OSM + Google, deduplicated) \u2022 roads/POIs \u2022 Harare CBD neighbourhood scale",
         "extent": [-11757, -2983, 2257, 7016], "scale_seg_m": 1000.0,
-        "layers": ["imagery10native", "hydro_waterways", "buildings", "transport_railways",
+        "layers": ["imagery10native", "hydro_waterways", "buildings_enriched", "transport_railways",
                    "transport_roads", "pois", "settlements_places"],
-        "attribution": ATTR_S2_10M.replace("displayed at 40 m overview except layout 02 at native 10 m", "native 10 m here") + "\nVectors: " + ATTR_OSM + " (snapshot 2026-12-30). Buildings/POIs are OSM features as mapped, not verified against imagery.",
+        "attribution": ATTR_S2_10M.replace("displayed at 40 m overview except layout 02 at native 10 m", "native 10 m here") + "\nVectors: " + ATTR_OSM + " (snapshot 2026-12-30) in enriched layer. Buildings are source-derived footprints, not verified against imagery.\n" + ATTR_GOOGLE_OB,
         "note": None,
     },
     {
@@ -237,41 +260,41 @@ LAYOUTS = [
     {
         "name": "06_eastern_corridor",
         "title": "Eastern Corridor \u2014 Ruwa, Goromonzi and Arcturus",
-        "subtitle": "50 m imagery context (Arcturus also inside the 10 m tile; Goromonzi east of it) \u2022 roads \u2022 settlements \u2022 WorldCover built-up context",
+        "subtitle": "Enriched building footprints (OSM warm / Google-only teal) \u2022 50 m imagery context (Arcturus also inside the 10 m tile; Goromonzi east of it) \u2022 roads \u2022 settlements \u2022 WorldCover built-up context",
         "extent": [3000, -11500, 40000, 13500], "scale_seg_m": 5000.0,
-        "layers": ["imagery50", "imagery", "eastern_builtup", "buildings", "hydro_waterways",
+        "layers": ["imagery50", "imagery", "eastern_builtup", "buildings_enriched", "hydro_waterways",
                    "transport_railways", "transport_roads", "settlements_places", "aoi_project_v1"],
-        "attribution": ATTR_S2_50M + "\n" + ATTR_S2_10M + "\nVectors: " + ATTR_OSM + " \u2022 " + WC_ATTRIBUTION,
-        "note": EASTERN_GAP_NOTE,
+        "attribution": ATTR_S2_50M + "\n" + ATTR_S2_10M + "\nVectors: " + ATTR_OSM + " \u2022 " + ATTR_GOOGLE_OB + " \u2022 " + WC_ATTRIBUTION,
+        "note": EASTERN_ENRICHED_NOTE,
     },
     {
         "name": "07_norton_western_corridor",
         "title": "Western Corridor \u2014 Norton",
-        "subtitle": "Norton lies OUTSIDE the Harare 10 m tile: 50 m context imagery \u2022 trunk corridor \u2022 OSM buildings/roads",
+        "subtitle": "Norton lies OUTSIDE the Harare 10 m tile: 50 m context imagery \u2022 trunk corridor \u2022 enriched buildings/roads",
         "extent": [-55000, -13000, -29000, 7000], "scale_seg_m": 2000.0,
-        "layers": ["imagery50", "buildings", "hydro_water_bodies", "hydro_waterways",
+        "layers": ["imagery50", "buildings_enriched", "hydro_water_bodies", "hydro_waterways",
                    "transport_railways", "transport_roads", "settlements_places", "aoi_project_v1"],
-        "attribution": ATTR_S2_50M + "\nVectors: " + ATTR_OSM + ". 50 m pixels cannot resolve individual buildings; building polygons are the pinned OSM layer.",
+        "attribution": ATTR_S2_50M + "\nVectors: " + ATTR_OSM + ". 50 m pixels cannot resolve individual buildings; building polygons are the enriched layer (OSM + Google deduplicated).\n" + ATTR_GOOGLE_OB,
         "note": None,
     },
     {
         "name": "08_chitungwiza_epworth",
         "title": "Southern Towns \u2014 Chitungwiza and Epworth",
-        "subtitle": "40 m display overview of the 10 m tile \u2022 dense OSM building fabric \u2022 roads/railways/airport vicinity",
+        "subtitle": "40 m display overview of the 10 m tile \u2022 dense enriched building fabric (OSM + Google) \u2022 roads/railways/airport vicinity",
         "extent": [-13500, -22000, 16500, 2000], "scale_seg_m": 2000.0,
-        "layers": ["imagery", "buildings", "hydro_waterways", "transport_railways",
+        "layers": ["imagery", "buildings_enriched", "hydro_waterways", "transport_railways",
                    "transport_roads", "settlements_places", "aoi_project_v1"],
-        "attribution": ATTR_S2_10M + "\nVectors: " + ATTR_OSM,
+        "attribution": ATTR_S2_10M + "\nVectors: " + ATTR_OSM + "\n" + ATTR_GOOGLE_OB,
         "note": None,
     },
     {
         "name": "09_domboshava_northern_corridor",
         "title": "Northern Corridor \u2014 Domboshava (Domboshawa)",
-        "subtitle": "Northern lobe: 10 m tile in the south, 50 m context in the north \u2022 Bindura-road corridor \u2022 settlements/roads",
+        "subtitle": "Northern lobe: 10 m tile in the south, 50 m context in the north \u2022 Bindura-road corridor \u2022 enriched buildings/roads",
         "extent": [-9500, 11000, 20500, 33000], "scale_seg_m": 2000.0,
-        "layers": ["imagery50", "imagery", "buildings", "hydro_water_bodies", "hydro_waterways",
+        "layers": ["imagery50", "imagery", "buildings_enriched", "hydro_water_bodies", "hydro_waterways",
                    "transport_roads", "settlements_places", "aoi_project_v1"],
-        "attribution": ATTR_S2_10M + "\n" + ATTR_S2_50M + "\nVectors: " + ATTR_OSM + " (OSM place name: Domboshawa).",
+        "attribution": ATTR_S2_10M + "\n" + ATTR_S2_50M + "\nVectors: " + ATTR_OSM + " (OSM place name: Domboshawa) in enriched layer.\n" + ATTR_GOOGLE_OB,
         "note": None,
     },
     {
@@ -283,6 +306,26 @@ LAYOUTS = [
                    "settlements_places", "aoi_project_v1"],
         "attribution": ATTR_SRTM + "\nVectors: " + ATTR_OSM,
         "note": None,
+    },
+    {
+        "name": "11_goromonzi_detail",
+        "title": "Goromonzi Detail \u2014 Enriched Building Footprints",
+        "subtitle": "Ticket 007: pinned OSM had zero footprints within 3 km of Goromonzi; warm = OSM origin, teal = Google-only external (CC BY 4.0) \u2022 roads/settlements",
+        "extent": [25700, -3500, 32800, 2200], "scale_seg_m": 500.0,
+        "layers": ["imagery50", "buildings_enriched", "hydro_waterways",
+                   "transport_roads", "settlements_places", "aoi_project_v1"],
+        "attribution": ATTR_S2_50M + "\nVectors: " + ATTR_OSM + "\n" + ATTR_GOOGLE_OB + ". 50 m pixels cannot resolve individual buildings; polygons are source-derived footprints, not ground truth.",
+        "note": EASTERN_ENRICHED_NOTE,
+    },
+    {
+        "name": "12_arcturus_detail",
+        "title": "Arcturus Detail \u2014 Enriched Building Footprints",
+        "subtitle": "Ticket 007: pinned OSM had zero footprints within 3 km of Arcturus; warm = OSM origin, teal = Google-only external (CC BY 4.0) \u2022 roads/settlements",
+        "extent": [19400, 4600, 26400, 10200], "scale_seg_m": 500.0,
+        "layers": ["imagery50", "imagery", "buildings_enriched", "hydro_waterways",
+                   "transport_railways", "transport_roads", "settlements_places", "aoi_project_v1"],
+        "attribution": ATTR_S2_50M + "\n" + ATTR_S2_10M + "\nVectors: " + ATTR_OSM + "\n" + ATTR_GOOGLE_OB + ". Polygons are source-derived footprints, not ground truth.",
+        "note": EASTERN_ENRICHED_NOTE,
     },
 ]
 LAYOUT_NAMES = [l["name"] for l in LAYOUTS]

@@ -19,6 +19,13 @@ Findings fixed here (see docs/reports/MAP_AUDIT_FINDINGS.json):
   MAP-006 eastern gap -> layout 06 adds the honestly-labelled WorldCover
           2021 built-up CONTEXT layer (10 m pixels, NOT footprints) plus an
           explicit MAP-006 note; no building geometry is fabricated.
+  Ticket 007 -> layouts 02/06/07/08/09 draw buildings_enriched (OSM origin
+          warm, Google-only external teal) instead of the OSM-only layer, so
+          no duplicate polygons are drawn twice; new detail layouts 11-12
+          show Goromonzi/Arcturus enriched coverage. The unchanged OSM
+          `buildings` layer and the external Google layer remain in the
+          project tree for separate querying. If the enriched layer is
+          absent (bundle-less run), layouts fall back to `buildings`.
 Project: qgis/greater_harare.qgs (relative ../data/derived datasources).
 Exports (PNG, A3 landscape @200 dpi = 3307x2338) in qgis/exports/01..10.
 """
@@ -58,7 +65,7 @@ os.makedirs(os.path.join(ROOT, "qgis/styles"), exist_ok=True)
 app = QgsApplication([], False)
 app.initQgis()
 proj = QgsProject.instance()
-proj.setTitle("Greater Harare regional geographic map (Ticket 006)")
+proj.setTitle("Greater Harare regional geographic map (Ticket 007)")
 proj.setCrs(QgsCoordinateReferenceSystem.fromWkt(METRIC_WKT1))
 
 LAYERS = {}
@@ -144,7 +151,28 @@ add_vec("hydro_water_bodies", "hydro_water_bodies")
 add_vec("hydro_waterways", "hydro_waterways")
 add_vec("transport_railways", "transport_railways")
 add_vec("transport_roads", "transport_roads")
-add_vec("buildings", "buildings")
+add_vec("buildings", "buildings",
+        "Buildings - OSM pinned snapshot 2026-12-30 (ODbL)")
+# Ticket 007 enriched layers live in the same GeoPackage; probe by name so a
+# bundle-less run (no enriched layers built) still produces the OSM layouts.
+try:
+    from osgeo import ogr as _ogr
+    _ds_probe = _ogr.Open(GPKG)
+    _gpkg_layers = {_ds_probe.GetLayerByIndex(i).GetName()
+                    for i in range(_ds_probe.GetLayerCount())}
+    _ds_probe = None
+except Exception as _e:
+    print("GPKG layer probe failed:", _e)
+    _gpkg_layers = set()
+if "buildings_enriched" in _gpkg_layers:
+    add_vec("buildings_enriched", "buildings_enriched",
+            "Buildings enriched - OSM + Google Open Buildings V3 deduplicated")
+if "buildings_external_google_v3" in _gpkg_layers:
+    add_vec("buildings_external_google_v3", "buildings_external_google_v3",
+            "Buildings external - Google Open Buildings V3 (CC BY 4.0, 2023-05)")
+if "building_exclusions" in _gpkg_layers:
+    add_vec("building_exclusions", "building_exclusions",
+            "Building exclusions - Google rows below confidence/geometry policy")
 add_vec("pois", "pois")
 add_vec("settlements_places", "settlements_places")
 add_vec("admin_boundaries", "admin_boundaries")
@@ -165,7 +193,28 @@ LAYERS["transport_railways"].setRenderer(QgsSingleSymbolRenderer(
     sym_line_cased((45, 45, 45), 0.26, (235, 235, 235), 0.48)))
 # Buildings: light warm fill + thin outline = urban texture, not a dark mass.
 LAYERS["buildings"].setRenderer(QgsSingleSymbolRenderer(
-    sym_fill((224, 206, 184, 235), (112, 92, 70), 0.08)))
+    sym_fill(C.BUILDING_OSM_FILL, C.BUILDING_OSM_EDGE, 0.08)))
+# Enriched: origin categories - OSM warm (as above), Google-only external teal.
+# The enriched layer already contains each OSM geometry once, so layouts draw
+# it INSTEAD of `buildings` (never both) to avoid duplicate polygons.
+if "buildings_enriched" in LAYERS:
+    _enr_cats = [
+        QgsRendererCategory(
+            "osm", sym_fill(C.BUILDING_OSM_FILL, C.BUILDING_OSM_EDGE, 0.08),
+            C.BUILDING_ORIGIN_LABELS["osm"]),
+        QgsRendererCategory(
+            "google_open_buildings_v3",
+            sym_fill(C.BUILDING_GOOGLE_FILL, C.BUILDING_GOOGLE_EDGE, 0.08),
+            C.BUILDING_ORIGIN_LABELS["google_open_buildings_v3"]),
+    ]
+    LAYERS["buildings_enriched"].setRenderer(
+        QgsCategorizedSymbolRenderer("origin", _enr_cats))
+if "buildings_external_google_v3" in LAYERS:
+    LAYERS["buildings_external_google_v3"].setRenderer(QgsSingleSymbolRenderer(
+        sym_fill(C.BUILDING_GOOGLE_FILL, C.BUILDING_GOOGLE_EDGE, 0.08)))
+if "building_exclusions" in LAYERS:
+    LAYERS["building_exclusions"].setRenderer(QgsSingleSymbolRenderer(
+        sym_marker(1.2, (140, 140, 140))))
 LAYERS["hydro_water_bodies"].setRenderer(QgsSingleSymbolRenderer(
     sym_fill((110, 175, 235, 210), (45, 95, 165), 0.18)))
 LAYERS["hydro_waterways"].setRenderer(QgsSingleSymbolRenderer(
@@ -295,7 +344,13 @@ def make_layout(spec):
     # spec["layers"] is bottom->top draw order; QgsLayoutItemMap.setLayers
     # expects top-first (layer-tree order), so reverse it. (Getting this
     # wrong puts base imagery on top and hides every vector layer.)
-    m.setLayers([LAYERS[k] for k in reversed(spec["layers"]) if k in LAYERS])
+    def _resolve(k):
+        if k in LAYERS:
+            return k
+        if k == "buildings_enriched" and "buildings" in LAYERS:
+            return "buildings"  # bundle-less fallback: OSM-only buildings
+        return None
+    m.setLayers([LAYERS[_resolve(k)] for k in reversed(spec["layers"]) if _resolve(k)])
     m.setBackgroundColor(QColor(245, 245, 240))
 
     def label(text, x, y, size, bold=False):
@@ -348,7 +403,11 @@ def make_layout(spec):
 
 
 for spec in C.LAYOUTS:
-    missing = [k for k in spec["layers"] if k not in LAYERS]
+    def _missing(k):
+        if k in LAYERS:
+            return False
+        return not (k == "buildings_enriched" and "buildings" in LAYERS)
+    missing = [k for k in spec["layers"] if _missing(k)]
     if missing:
         print(f"WARNING: layout {spec['name']} missing layers {missing} - skipping")
         continue

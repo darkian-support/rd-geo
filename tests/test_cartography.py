@@ -24,6 +24,7 @@ EXPECTED_LAYOUTS = [
     "04_coverage_data_quality", "05_landcover_overview", "06_eastern_corridor",
     "07_norton_western_corridor", "08_chitungwiza_epworth",
     "09_domboshava_northern_corridor", "10_lakes_rural_terrain",
+    "11_goromonzi_detail", "12_arcturus_detail",
 ]
 LINK_CLASSES = ["trunk_link", "primary_link", "secondary_link", "tertiary_link"]
 
@@ -94,7 +95,7 @@ class WorldCoverLegendTest(unittest.TestCase):
 class LayoutGeometryTest(unittest.TestCase):
     def test_layout_set_and_required_exports(self):
         self.assertEqual(EXPECTED_LAYOUTS, C.LAYOUT_NAMES)
-        self.assertEqual(10, len(set(C.LAYOUT_NAMES)))
+        self.assertEqual(12, len(set(C.LAYOUT_NAMES)))
 
     def test_legend_outside_map_frame(self):
         self.assertFalse(C.legend_overlaps_map())
@@ -110,6 +111,8 @@ class LayoutGeometryTest(unittest.TestCase):
             "08_chitungwiza_epworth": ["Chitungwiza", "Epworth"],
             "09_domboshava_northern_corridor": ["Domboshava"],
             "10_lakes_rural_terrain": ["Norton"],
+            "11_goromonzi_detail": ["Goromonzi"],
+            "12_arcturus_detail": ["Arcturus"],
         }
         for layout_name, anchors in req.items():
             spec = C.layout_by_name(layout_name)
@@ -134,13 +137,35 @@ class LayoutGeometryTest(unittest.TestCase):
 
 
 class EasternGapHonestyTest(unittest.TestCase):
-    def test_eastern_layout_states_gap_and_not_footprints(self):
+    def test_eastern_layout_states_enriched_and_context_not_footprints(self):
+        # Ticket 007 supersedes the Ticket 006 gap note: layout 06 now draws
+        # the enriched footprint layer, while the rust WorldCover context
+        # stays explicitly NOT footprints.
         spec = C.layout_by_name("06_eastern_corridor")
         self.assertIn("eastern_builtup", spec["layers"])
+        self.assertIn("buildings_enriched", spec["layers"])
+        self.assertNotIn("buildings", spec["layers"])
         note = spec.get("note") or ""
-        self.assertIn("zero building footprints within 3 km", note)
+        self.assertIn("Google Open Buildings V3", note)
+        self.assertIn("IoU", note)
         self.assertIn("NOT footprints", note)
         self.assertIn("WorldCover 2021", note)
+
+    def test_no_layout_draws_both_osm_and_enriched_buildings(self):
+        for spec in C.LAYOUTS:
+            self.assertFalse("buildings" in spec["layers"] and
+                             "buildings_enriched" in spec["layers"], spec["name"])
+            if "buildings_enriched" in spec["layers"]:
+                self.assertIn("Google Open Buildings", spec["attribution"], spec["name"])
+                self.assertIn("CC BY 4.0", spec["attribution"], spec["name"])
+
+    def test_detail_layouts_show_enriched_eastern_settlements(self):
+        for name, anchor in (("11_goromonzi_detail", "Goromonzi"),
+                             ("12_arcturus_detail", "Arcturus")):
+            spec = C.layout_by_name(name)
+            self.assertIn("buildings_enriched", spec["layers"], name)
+            self.assertIn(anchor, spec["subtitle"], name)
+            self.assertIn("zero footprints within 3 km", spec["subtitle"], name)
 
     def test_no_fabricated_buildings_in_generator_or_context_script(self):
         gen = open(os.path.join(ROOT, "scripts/make_qgis_maps.py"), encoding="utf-8").read()

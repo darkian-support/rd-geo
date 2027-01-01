@@ -65,7 +65,18 @@ CONFIDENCE_THRESHOLD_FIELD = "confidence_threshold_90%_precision"
 EXTERNAL_LAYER = "buildings_external_google_v3"
 ENRICHED_LAYER = "buildings_enriched"
 EXCLUSIONS_LAYER = "building_exclusions"
-IOU_THRESHOLD = 0.5
+# Conflation rule (calibrated on measured Google/OSM pairs in the AOI, see
+# docs/reports/BUILDING_FOOTPRINT_INTEGRATION_REPORT.md): same-building
+# pairs showed IoU of only 0.29-0.41 (corner digitising differences on
+# ~10-15 m houses) with centroid offsets of 1-3 m and >=59% of the smaller
+# polygon overlapping, so IoU>=0.5 alone matched nothing. A Google
+# footprint duplicates an OSM building when overlap_small (intersection /
+# smaller area) >= MATCH_OVERLAP_STRONG, or >= MATCH_OVERLAP_MIN together
+# with a centroid distance within max(BASE, FRACTION*sqrt(min_area)).
+MATCH_OVERLAP_MIN = 0.50
+MATCH_OVERLAP_STRONG = 0.75
+MATCH_CENTROID_BASE_M = 3.0
+MATCH_CENTROID_AREA_FRACTION = 0.10
 ORIGIN_OSM = "osm"
 ORIGIN_GOOGLE = "google_open_buildings_v3"
 GOOGLE_DATASET_LABEL = "google-open-buildings-v3-tile-193"
@@ -130,20 +141,45 @@ def meets_confidence(confidence, threshold):
     return float(confidence) >= float(threshold)
 
 
-def best_match(candidates, iou_threshold=IOU_THRESHOLD):
+def is_duplicate_match(overlap_small, centroid_distance_m, min_area_m2):
+    """True when a Google/OSM pair represents the same building.
+
+    overlap_small = intersection area / min(google_area, osm_area).
+    Strong containment (>= MATCH_OVERLAP_STRONG of the smaller polygon)
+    is decisive on its own; moderate containment also requires centroid
+    agreement within max(MATCH_CENTROID_BASE_M,
+    MATCH_CENTROID_AREA_FRACTION * sqrt(min_area_m2)) metres. Distinct
+    neighbouring buildings have overlap_small near zero and never match."""
+    if overlap_small is None or centroid_distance_m is None:
+        return False
+    overlap_small = float(overlap_small)
+    if overlap_small >= MATCH_OVERLAP_STRONG:
+        return True
+    if overlap_small < MATCH_OVERLAP_MIN:
+        return False
+    thr = max(MATCH_CENTROID_BASE_M,
+              MATCH_CENTROID_AREA_FRACTION * math.sqrt(max(float(min_area_m2 or 0.0), 0.0)))
+    return float(centroid_distance_m) <= thr
+
+
+def choose_match(candidates):
     """Deterministic conflation choice.
 
-    candidates: iterable of (iou, osm_ref). Returns (iou, osm_ref) with the
-    highest IoU >= threshold; ties broken by smallest osm_ref (string
-    order), so reruns are identical. Returns None when no candidate reaches
-    the threshold - nearby distinct buildings are left unmerged."""
+    candidates: iterable of (overlap_small, centroid_distance_m, min_area_m2,
+    iou, osm_ref). Returns the qualifying candidate ranked by overlap
+    (desc), then centroid distance (asc), then osm_ref (asc); None when no
+    candidate is a duplicate match, leaving the Google footprint as
+    external-only (nearby distinct buildings are never merged)."""
     best = None
-    for iou, ref in candidates:
-        if iou is None or float(iou) < float(iou_threshold):
+    best_key = None
+    for overlap_small, dist, min_area, iou, ref in candidates:
+        if not is_duplicate_match(overlap_small, dist, min_area):
             continue
-        cand = (float(iou), str(ref))
-        if best is None or cand[0] > best[0] or (cand[0] == best[0] and cand[1] < best[1]):
-            best = cand
+        cand = (float(overlap_small), float(dist), float(min_area),
+                float(iou) if iou is not None else 0.0, str(ref))
+        key = (-cand[0], cand[1], cand[4])
+        if best_key is None or key < best_key:
+            best, best_key = cand, key
     return best
 
 

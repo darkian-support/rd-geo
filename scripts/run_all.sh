@@ -5,7 +5,7 @@
 #
 # Modes (Ticket 006, fixes MAP-013):
 #   --bundle   OFFLINE bundle mode (explicit). Verifies the restored source
-#              bundle AND (when present) land-cover bundle FIRST, before any
+#              bundle AND (when present) land-cover and building bundles FIRST, before any
 #              command that could rewrite manifests, pin files, acquisition
 #              metadata or source files. Never calls env_check.py (it rewrites
 #              tool-versions.json, a bundle pin), never calls fetch_sources.py,
@@ -57,6 +57,9 @@ if [ "$MODE" = bundle ]; then
   python3 scripts/verify_source_bundle.py --root . --manifest data/source-bundle-manifest.json
   if [ -f data/landcover-source-manifest.json ]; then
     python3 scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json
+  fi
+  if [ -f data/building-source-manifest.json ]; then
+    python3 scripts/verify_building_bundle.py --root . --manifest data/building-source-manifest.json
   fi
   # Verification passed: pinned files are now read-only inputs. Extract only
   # the needed BGS entries from the local ZIP (no re-download).
@@ -125,6 +128,21 @@ elif [ "$MODE" = acquire ]; then
   fi
 else
   echo "WARNING: bundle mode without data/landcover-source-manifest.json - skipping land cover (offline; no fetch). Use --acquire for first land-cover acquisition."
+fi
+# Ticket 007 buildings: a tracked building bundle is verified and used as-is
+# (offline in bundle mode; the tile must be restored to data/raw/buildings/
+# by a future building_bundle workflow input or a prior --acquire run); only
+# a first-acquisition run (--acquire, no manifest yet) downloads tile 193.
+if [ -f data/building-source-manifest.json ]; then
+  python3 scripts/verify_building_bundle.py --root . --manifest data/building-source-manifest.json
+  python3 scripts/build_buildings_enriched.py
+elif [ "$MODE" = acquire ]; then
+  python3 scripts/fetch_buildings.py
+  python3 scripts/build_building_bundle_manifest.py
+  python3 scripts/verify_building_bundle.py --root . --manifest data/building-source-manifest.json
+  python3 scripts/build_buildings_enriched.py
+else
+  echo "WARNING: bundle mode without data/building-source-manifest.json - skipping enriched buildings (offline; no fetch). Use --acquire for first building acquisition."
 fi
 python3 scripts/compare_bgs_osm.py
 python3 scripts/validate.py
