@@ -4,10 +4,25 @@ The land-cover source bundle preserves the **original downloaded ESA
 WorldCover tiles byte-for-byte**, completely separate from the BGS/OSM
 source bundle (`red-dust-source-bundle`, see `docs/SOURCE_BUNDLE.md`) and
 from derived map products (`red-dust-geographic-map-products`). It is
-published by the ordinary processing workflow
-(`.github/workflows/opencode.yml`) as GitHub artifact
-**`red-dust-landcover-source-bundle`**, retention **90 days**
-(GitHub retention is not permanent archival storage).
+published by the dedicated workflow
+`.github/workflows/landcover-source-acquisition.yml` (Ticket 004) as
+GitHub artifact **`red-dust-landcover-source-bundle`**, retention
+**90 days** (GitHub retention is temporary workflow storage, **not
+permanent archival storage** — re-dispatch the producer workflow before
+expiry to republish the same bundle). The ordinary processing workflow
+(`.github/workflows/opencode.yml`) is the *consumer* of this artifact
+(see Restoration below); its post-agent upload step can also publish the
+same artifact after a successful acquisition run, but the dedicated
+workflow is the deterministic recovery producer.
+
+> **Ticket 003 correction (Ticket 004 evidence):** the Ticket 003
+> producing run has **no** `red-dust-landcover-source-bundle` artifact —
+> GitHub loaded that run's workflow definition before the agent's in-run
+> edits adding the upload steps, so they never executed. Do not use the
+> Ticket 003 run ID as a `landcover_bundle_run_id`. Publication requires
+> a separate dispatch of the dedicated workflow (below) after this file
+> is committed; a parsed workflow YAML or a local verifier pass is not
+> evidence that the artifact exists.
 
 ## Contents
 
@@ -22,7 +37,57 @@ published by the ordinary processing workflow
 | `docs/LANDCOVER_SOURCE_BUNDLE.md`, `docs/SOURCES.md` | This document and the source catalogue |
 | `scripts/verify_landcover_bundle.py` | The verifier, shipped for exact restoration |
 
-Derived rasters are **not** in this bundle. Total payload ≈ 358 MB.
+Derived rasters are **not** in this bundle. Total payload 357,852,424
+bytes (341.27 MiB) across the four manifest files.
+
+## Producer workflow — dedicated dispatch (Ticket 004)
+
+`.github/workflows/landcover-source-acquisition.yml` is independently
+dispatchable (`workflow_dispatch`, no inputs, no secrets, no LLM/agent
+step) and acquires **only** these pinned land-cover inputs:
+
+```bash
+gh workflow run landcover-source-acquisition.yml --ref <branch>
+# or: GitHub Actions tab -> "Land-Cover Source Acquisition" -> Run workflow
+```
+
+GitHub loads workflow definitions at run start, so the dispatch must be
+a **separate run started after** the workflow file is committed to the
+selected ref. Each run:
+
+1. checks out the repository (`contents: read` only);
+2. inspects disk/memory and fails before downloading if < 2 GiB is free;
+3. installs only `curl`/`ca-certificates`/`python3`/`python3-gdal`/
+   `gdal-bin` via apt and records the runtime tool versions
+   (`python3 --version`, `gdalinfo --version`, GDAL Python binding
+   version) in the log — versions are recorded, not pinned to an apt
+   snapshot, so the job adapts to the runner image;
+4. runs `python3 scripts/fetch_landcover.py`, then
+   `python3 scripts/build_landcover_bundle_manifest.py`, then
+   `python3 scripts/verify_landcover_bundle.py --root . --manifest data/landcover-source-manifest.json`;
+5. **independently** re-checks every manifest file (exists, exact byte
+   size, SHA-256, required set is exactly the four files above) and
+   recomputes the deterministic `bundle_id` from the actual file
+   identities, failing before upload on any mismatch;
+6. uploads the actual raw bytes plus provenance (the nine paths in the
+   Contents table, preserving the `data/raw/landcover/…`, `data/…`,
+   `docs/…`, `scripts/…` layout) with `actions/upload-artifact@v4`,
+   `if-no-files-found: error`, `compression-level: 0`, 90-day retention;
+7. writes a step summary with the artifact name, recomputed `bundle_id`,
+   **producing run ID** (`github.run_id` — pass this value later as
+   `landcover_bundle_run_id`), per-file sizes/SHA-256, total payload,
+   licence/attribution, and the expiry date (run date + 90 days).
+
+The workflow never downloads the BGS/OSM source bundle, never runs
+`scripts/run_all.sh`, and rebuilds no GeoPackage, raster or QGIS product.
+`scripts/fetch_landcover.py` verifies pre-existing files against the
+SHA-256 pins in the tracked manifest (a same-size file with wrong bytes
+is deleted and re-downloaded; changed publisher bytes fail closed), so
+the recomputed `bundle_id` equals
+`rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a` whenever the source bytes
+are unchanged. Retrieval timestamps in the generated
+`data/landcover_acquisition.json` are actual per-run observations, not
+deterministic values.
 
 ## Verification (fail closed)
 
@@ -35,7 +100,8 @@ size, wrong SHA-256, product licence not recorded as CC BY 4.0, missing
 ESA attribution, wrong reference year/version/nodata/legend, or a product
 tile with no matching source file. Regression tests:
 `python3 -m unittest discover -s tests -v` (land-cover suite in
-`tests/test_landcover.py`).
+`tests/test_landcover.py`; producer-workflow structure/layout and fetch
+integrity suite in `tests/test_landcover_workflow.py`).
 
 The manifest is built by `scripts/build_landcover_bundle_manifest.py`
 from `data/landcover_acquisition.json` (written by
@@ -69,7 +135,10 @@ When supplied, the workflow before the agent starts:
    and the step summary.
 
 When the input is omitted, no land-cover artifact download is attempted
-(this was the case for the first acquisition run, Ticket 003).
+(this was the case for the first acquisition run, Ticket 003). To
+(re)publish the artifact itself, dispatch the dedicated producer
+workflow above and use **its** run ID from the step summary — never a
+run ID from a workflow whose definition predated the upload steps.
 
 Process a restored bundle without re-downloading:
 
