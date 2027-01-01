@@ -106,6 +106,7 @@ fi
 python3 scripts/build_aoi.py
 python3 scripts/extract_osm_canonical.py
 python3 scripts/build_rasters.py
+python3 scripts/build_coverage_footprints.py
 # Ticket 003 land cover: a restored bundle is verified and used as-is; only a
 # first-acquisition run (--acquire, no manifest yet) downloads from the publisher.
 if [ -f data/landcover-source-manifest.json ]; then

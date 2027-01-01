@@ -1,71 +1,144 @@
 #!/usr/bin/env python3
-"""Create the QGIS project + genuine map exports from canonical layers.
+"""Create the canonical QGIS project + map exports (Ticket 006 cartography).
 
-Uses PyQGIS headless (QT_QPA_PLATFORM=offscreen). Project:
-  qgis/greater_harare.qgs  (datasources rewritten to paths relative to ../data/derived)
-Exports (PNG, A3 landscape @200dpi) in qgis/exports/:
-  01_regional_overview.png  - whole AOI: imagery, elevation hillshade underlay off,
-                              roads, water, buildings off (too dense), settlements, AOI
-  02_central_greater_harare.png - Harare Province extent: imagery + roads + buildings + POIs
-  03_corridor_map.png       - whole AOI, road hierarchy emphasis on hillshade base
-  04_coverage_data_quality.png - AOI + imagery footprint + SRTM valid-area + settlement anchors
-  05_landcover_overview.png   - ESA WorldCover 2021 v200 land cover (categorical) + settlements/roads/AOI
-                               (Ticket 003; only when the land-cover raster exists)
-Every layout carries title, legend, scale bar, north indicator, CRS and attribution
-(OSM ODbL; BGS CC BY 4.0 record; SRTM public domain; Sentinel-2 Copernicus notice).
+Definitions (road styles incl. *_link with casings, hierarchical settlement
+labels, legend-outside-frame page geometry, the 10 canonical layouts) live in
+scripts/cartography.py; this script renders them with PyQGIS headless.
+
+Findings fixed here (see docs/reports/MAP_AUDIT_FINDINGS.json):
+  MAP-001 legend covers Goromonzi/Arcturus -> legend in a reserved side
+          panel outside the map frame on every layout (cartography geometry).
+  MAP-002 coverage layout showed nothing -> layout 04 draws the explicit
+          footprint layer from scripts/build_coverage_footprints.py.
+  MAP-003 *_link/steps invisible -> renderer categories for every highway
+          class present in the pinned data, links styled as thinner versions
+          of their parent class; phantom motorway categories are not listed.
+  MAP-004 minor roads wash out -> dark casing under every paved class.
+  MAP-005 labels -> hierarchical, haloed settlement labels persisted in the
+          saved project; grouped settlement point symbols.
+  MAP-006 eastern gap -> layout 06 adds the honestly-labelled WorldCover
+          2021 built-up CONTEXT layer (10 m pixels, NOT footprints) plus an
+          explicit MAP-006 note; no building geometry is fabricated.
+Project: qgis/greater_harare.qgs (relative ../data/derived datasources).
+Exports (PNG, A3 landscape @200 dpi = 3307x2338) in qgis/exports/01..10.
 """
-import json, os, sys
+import json
+import os
+import sys
+import textwrap
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, "/usr/lib/python3/dist-packages")
-from qgis.core import (QgsApplication, QgsProject, QgsVectorLayer, QgsRasterLayer, QgsPalettedRasterRenderer,
-                       QgsCategorizedSymbolRenderer, QgsRendererCategory, QgsSymbol, QgsLineSymbol, QgsFillSymbol,
-                       QgsLayout, QgsPrintLayout, QgsLayoutItemPage, QgsLayoutItemMap, QgsLayoutItemLabel, QgsLayoutItemScaleBar,
-                       QgsLayoutItemLegend, QgsLayoutItemPicture,
-                       QgsLayoutSize, QgsUnitTypes, QgsPalLayerSettings, QgsTextFormat,
-                       QgsVectorLayerSimpleLabeling, QgsLayoutExporter,
-                       QgsCoordinateReferenceSystem, Qgis)
-from qgis.PyQt.QtCore import Qt, QRectF
-from qgis.PyQt.QtGui import QFont, QColor
-from qgis.PyQt.QtXml import QDomDocument
+from qgis.core import (  # noqa: E402
+    QgsApplication, QgsProject, QgsVectorLayer, QgsRasterLayer, QgsRectangle,
+    QgsPalettedRasterRenderer, QgsCategorizedSymbolRenderer, QgsRendererCategory,
+    QgsSingleSymbolRenderer, QgsRuleBasedRenderer, QgsSymbol, QgsLineSymbol,
+    QgsFillSymbol, QgsMarkerSymbol, QgsPrintLayout, QgsLayoutItemPage,
+    QgsLayoutItemMap, QgsLayoutItemLabel, QgsLayoutItemScaleBar,
+    QgsLayoutItemLegend, QgsLayoutItemPicture, QgsLayoutSize, QgsUnitTypes,
+    QgsTextFormat, QgsVectorLayerSimpleLabeling, QgsLayoutExporter,
+    QgsCoordinateReferenceSystem, QgsMultiBandColorRenderer, QgsContrastEnhancement,
+    QgsProperty, QgsPalLayerSettings,
+)
+from qgis.PyQt.QtCore import QRectF  # noqa: E402
+from qgis.PyQt.QtGui import QFont, QColor  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from metric_crs import METRIC_WKT1  # noqa: E402  (named custom TM, Ticket 002)
+from metric_crs import METRIC_WKT1  # noqa: E402
+import cartography as C  # noqa: E402
+from landcover import OUTPUT_NAME as LC_OUTPUT  # noqa: E402
+
 DER = os.path.join(ROOT, "data/derived")
 GPKG = os.path.join(DER, "canonical.gpkg")
-ELEV = os.path.join(DER, "elevation_srtm_aoi.tif")
-HILL = os.path.join(DER, "hillshade_srtm_aoi.tif")
-IMG = os.path.join(DER, "imagery_sentinel2_harare10m_rgb8.tif")
-IMG50 = os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb8.tif")
-from landcover import LEGEND as LC_LEGEND, OUTPUT_NAME as LC_OUTPUT  # noqa: E402 (Ticket 003)
-LC = os.path.join(DER, LC_OUTPUT)
-ATTR_LC = ("Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel "
-           "data (2021) processed by ESA WorldCover consortium (ESA WorldCover 10 m 2021 v200, CC BY 4.0)")
-EXPORTS = os.path.join(ROOT, "qgis/exports"); os.makedirs(EXPORTS, exist_ok=True)
-ATTR = ("Data: © OpenStreetMap contributors (ODbL 1.0), Geofabrik snapshot 2026-12-30 • "
-        "Elevation: SRTM (public domain, NASA) via BGS Zimbabwe Open GIS Data (Zenodo 10.5281/zenodo.17425387, CC BY 4.0) • "
-        "Contains modified Copernicus Sentinel data 2025 (Sentinel-2, 2025-08-21–2025-08-30)")
-CRS_LABEL = "CRS: RD_GreaterHarare_TM_v1 — project transverse Mercator, lat_0=-17.85, lon_0=31.10, k=1, WGS84 (custom TM centred on AOI); units: metres"
+EXPORTS = os.path.join(ROOT, "qgis/exports")
+os.makedirs(EXPORTS, exist_ok=True)
+os.makedirs(os.path.join(ROOT, "qgis/styles"), exist_ok=True)
 
 app = QgsApplication([], False)
 app.initQgis()
 proj = QgsProject.instance()
-proj.setTitle("Greater Harare regional geographic map (Ticket 001)")
+proj.setTitle("Greater Harare regional geographic map (Ticket 006)")
 proj.setCrs(QgsCoordinateReferenceSystem.fromWkt(METRIC_WKT1))
 
 LAYERS = {}
+
+
 def add_vec(layer, name, title=None):
     l = QgsVectorLayer(f"{GPKG}|layername={layer}", title or layer, "ogr")
-    proj.addMapLayer(l); LAYERS[layer] = l; return l
+    proj.addMapLayer(l); LAYERS[name] = l; return l
+
+
+def add_vec_file(path, layer, key, title):
+    l = QgsVectorLayer(f"{path}|layername={layer}", title, "ogr")
+    proj.addMapLayer(l); LAYERS[key] = l; return l
+
 
 def add_ras(path, key, title):
     l = QgsRasterLayer(path, title); proj.addMapLayer(l); LAYERS[key] = l; return l
 
-add_ras(ELEV, "elevation", "Elevation SRTM 30 m")
-add_ras(HILL, "hillshade", "Hillshade SRTM")
-add_ras(IMG, "imagery", "Sentinel-2 Harare 10 m RGB (40 m overview)")
-if os.path.exists(IMG50): add_ras(IMG50, "imagery50", "Sentinel-2 Zimbabwe 50 m RGB (gap-fill context)")
-if os.path.exists(LC): add_ras(LC, "landcover", "Land cover ESA WorldCover 2021")
+
+def _rgb(c):
+    return ",".join(map(str, c))
+
+
+def sym_line_cased(rgb, width, casing_rgb, casing_width, style="solid"):
+    """Line symbol: optional wide casing underneath + centre line on top."""
+    sym = QgsLineSymbol()
+    if casing_rgb is not None:
+        casing = QgsLineSymbol.createSimple({
+            "color": _rgb(casing_rgb), "width": str(casing_width),
+            "line_style": "solid", "capstyle": "round", "joinstyle": "round"})
+        sym.appendSymbolLayer(casing.symbolLayer(0).clone())
+    main = QgsLineSymbol.createSimple({
+        "color": _rgb(rgb), "width": str(width), "line_style": style,
+        "capstyle": "round", "joinstyle": "round"})
+    sym.appendSymbolLayer(main.symbolLayer(0).clone())
+    return sym
+
+
+def sym_fill(fill_rgba, edge_rgb, ew=0.1, outline_style="solid"):
+    return QgsFillSymbol.createSimple({
+        "color": ",".join(map(str, fill_rgba)), "outline_color": _rgb(edge_rgb),
+        "outline_width": str(ew), "outline_style": outline_style, "style": "solid"})
+
+
+def sym_marker(size_mm, rgb):
+    return QgsMarkerSymbol.createSimple({
+        "name": "circle", "color": _rgb(rgb), "outline_color": "255,255,255",
+        "outline_width": "0.35", "size": str(size_mm)})
+
+
+# --- Layers -------------------------------------------------------------------
+add_ras(os.path.join(DER, "elevation_srtm_aoi.tif"), "elevation", "Elevation SRTM 30 m")
+add_ras(os.path.join(DER, "hillshade_srtm_aoi.tif"), "hillshade", "Hillshade SRTM")
+add_ras(os.path.join(DER, "imagery_sentinel2_harare10m_rgb8.tif"), "imagery",
+        "Sentinel-2 Harare 10 m RGB (40 m overview)")
+if os.path.exists(os.path.join(DER, "imagery_sentinel2_harare10m_aoi.tif")):
+    nat = add_ras(os.path.join(DER, "imagery_sentinel2_harare10m_aoi.tif"), "imagery10native",
+                  "Sentinel-2 Harare native 10 m RGB (B4/B3/B2)")
+    if nat.isValid() and nat.bandCount() >= 3:
+        rend = QgsMultiBandColorRenderer(nat.dataProvider(), 1, 2, 3)
+        for band_no, setter in ((1, rend.setRedContrastEnhancement),
+                                (2, rend.setGreenContrastEnhancement),
+                                (3, rend.setBlueContrastEnhancement)):
+            ce = QgsContrastEnhancement(nat.dataProvider().dataType(band_no))
+            ce.setContrastEnhancementAlgorithm(QgsContrastEnhancement.StretchToMinimumMaximum)
+            ce.setMinimumValue(50); ce.setMaximumValue(3000)
+            setter(ce)
+        nat.setRenderer(rend)
+if os.path.exists(os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb8.tif")):
+    add_ras(os.path.join(DER, "imagery_sentinel2_zimbabwe50m_rgb8.tif"), "imagery50",
+            "Sentinel-2 Zimbabwe 50 m RGB (gap-fill context)")
+if os.path.exists(os.path.join(DER, LC_OUTPUT)):
+    add_ras(os.path.join(DER, LC_OUTPUT), "landcover", "Land cover ESA WorldCover 2021")
+if os.path.exists(os.path.join(DER, "coverage_footprints.gpkg")):
+    add_vec_file(os.path.join(DER, "coverage_footprints.gpkg"), "coverage_footprints",
+                 "coverage_footprints", "Raster coverage footprints")
+if os.path.exists(os.path.join(DER, "eastern_builtup_context.gpkg")):
+    add_vec_file(os.path.join(DER, "eastern_builtup_context.gpkg"),
+                 "worldcover2021_builtup_context_east", "eastern_builtup",
+                 "WorldCover 2021 built-up context - NOT buildings")
 add_vec("landuse_natural", "landuse_natural")
 add_vec("hydro_water_bodies", "hydro_water_bodies")
 add_vec("hydro_waterways", "hydro_waterways")
@@ -77,172 +150,223 @@ add_vec("settlements_places", "settlements_places")
 add_vec("admin_boundaries", "admin_boundaries")
 add_vec("aoi_project_v1", "aoi_project_v1")
 
-def sym_line(color, width):
-    return QgsLineSymbol.createSimple({"color": ",".join(map(str, color)), "width": str(width), "line_style": "solid"})
+# --- Symbology ----------------------------------------------------------------
+# Roads: every class present in the pinned data, links included (MAP-003),
+# with casings so minor classes survive bright bases (MAP-004).
+road_cats = []
+for cls in C.RENDERED_ROAD_CLASSES:
+    rgb, casing, w, cw, style = C.ROAD_STYLES[cls]
+    road_cats.append(QgsRendererCategory(
+        cls, sym_line_cased(rgb, w, casing, cw, style), C.ROAD_LABELS[cls]))
+LAYERS["transport_roads"].setRenderer(QgsCategorizedSymbolRenderer("highway", road_cats))
 
-def sym_fill(fill, edge, ew=0.1):
-    return QgsFillSymbol.createSimple({"color": ",".join(map(str, fill)),
-                                       "outline_color": ",".join(map(str, edge)),
-                                       "outline_width": str(ew), "style": "solid"})
-
-# road hierarchy by highway class
-roads = LAYERS["transport_roads"]
-cats = []
-road_styles = {"motorway": ((228, 26, 28), 0.55), "trunk": ((253, 141, 60), 0.45),
-               "primary": ((255, 204, 0), 0.4), "secondary": ((255, 255, 191), 0.3),
-               "tertiary": ((240, 240, 240), 0.22), "unclassified": ((210, 210, 210), 0.18),
-               "residential": ((190, 190, 190), 0.14), "service": ((170, 170, 170), 0.12),
-               "track": ((200, 180, 150), 0.12), "path": ((200, 180, 150), 0.1),
-               "footway": ((200, 180, 150), 0.1), "cycleway": ((200, 180, 150), 0.1),
-               "pedestrian": ((200, 180, 150), 0.1), "living_street": ((190, 190, 190), 0.14)}
-for cls, (col, w) in road_styles.items():
-    cats.append(QgsRendererCategory(cls, sym_line(col, w), cls))
-rend = QgsCategorizedSymbolRenderer("highway", cats)
-roads.setRenderer(rend)
-LAYERS["transport_railways"].setRenderer(QgsCategorizedSymbolRenderer("railway", [QgsRendererCategory("", sym_line((60, 60, 60), 0.3), "railway")]))
-LAYERS["buildings"].setRenderer(QgsCategorizedSymbolRenderer("building", [QgsRendererCategory("", sym_fill((160, 130, 110), (90, 70, 60), 0.05), "buildings")]))
-LAYERS["hydro_water_bodies"].setRenderer(QgsCategorizedSymbolRenderer("natural", [QgsRendererCategory("", sym_fill((120, 180, 230), (60, 110, 170), 0.15), "water bodies")]))
-LAYERS["hydro_waterways"].setRenderer(QgsCategorizedSymbolRenderer("waterway", [QgsRendererCategory("", sym_line((80, 140, 210), 0.2), "waterways")]))
+# Railways: pale casing + dark centre (legible on imagery and hillshade).
+LAYERS["transport_railways"].setRenderer(QgsSingleSymbolRenderer(
+    sym_line_cased((45, 45, 45), 0.26, (235, 235, 235), 0.48)))
+# Buildings: light warm fill + thin outline = urban texture, not a dark mass.
+LAYERS["buildings"].setRenderer(QgsSingleSymbolRenderer(
+    sym_fill((224, 206, 184, 235), (112, 92, 70), 0.08)))
+LAYERS["hydro_water_bodies"].setRenderer(QgsSingleSymbolRenderer(
+    sym_fill((110, 175, 235, 210), (45, 95, 165), 0.18)))
+LAYERS["hydro_waterways"].setRenderer(QgsSingleSymbolRenderer(
+    sym_line_cased((35, 105, 200), 0.30, (190, 220, 250), 0.52)))
+LAYERS["pois"].setRenderer(QgsSingleSymbolRenderer(sym_marker(1.5, (125, 60, 160))))
+LAYERS["landuse_natural"].setRenderer(
+    QgsSingleSymbolRenderer(sym_fill((150, 200, 140, 120), (90, 130, 80), 0.1)))
 LAYERS["landuse_natural"].setOpacity(0.55)
-# Ticket 003: categorical land cover, paletted by publisher legend (PUM V2.0 Table 3
-# RGBs), NoData transparent. Toggleable independently via the layer tree.
-if "landcover" in LAYERS:
-    lc_layer = LAYERS["landcover"]
-    lc_classes = [QgsPalettedRasterRenderer.Class(c["code"], QColor(c["rgb"][0], c["rgb"][1], c["rgb"][2], 255),
-                                                  f'{c["code"]} {c["name"]}') for c in LC_LEGEND]
-    lc_renderer = QgsPalettedRasterRenderer(lc_layer.dataProvider(), 1, lc_classes)
-    lc_renderer.setNodataColor(QColor(0, 0, 0, 0))
-    lc_layer.setRenderer(lc_renderer)
-    styles_dir = os.path.join(ROOT, "qgis/styles"); os.makedirs(styles_dir, exist_ok=True)
-    lc_layer.saveNamedStyle(os.path.join(styles_dir, "landcover_esa_worldcover_2021_v200.qml"))
-    print("landcover style saved to qgis/styles/landcover_esa_worldcover_2021_v200.qml")
-LAYERS["admin_boundaries"].setRenderer(QgsCategorizedSymbolRenderer("name", [QgsRendererCategory("", sym_fill((0, 0, 0, 10), (80, 80, 80), 0.35), "administrative boundaries")]))
-LAYERS["aoi_project_v1"].setRenderer(QgsCategorizedSymbolRenderer("aoi_id", [QgsRendererCategory("", sym_fill((0, 0, 0, 0), (220, 20, 20), 0.6), "Project AOI v1")]))
+LAYERS["admin_boundaries"].setRenderer(QgsSingleSymbolRenderer(
+    sym_fill((0, 0, 0, 0), (70, 70, 70), 0.35, outline_style="dash")))
+LAYERS["aoi_project_v1"].setRenderer(QgsSingleSymbolRenderer(
+    sym_fill((0, 0, 0, 0), (215, 25, 25), 0.7)))
 
-# labels on settlements (city/town/village with names)
+# Settlements: grouped point rules (city/town/village/suburb/other) so the
+# legend is curated and every place value renders (MAP-005 hierarchy).
+def _settlement_renderer():
+    # QGIS 3.40: QgsRuleBasedRenderer takes a root Rule. Use the root itself
+    # as the ELSE rule ("Other place") with grouped children on top; this is
+    # the structure the GUI produces and it yields proper legend nodes.
+    _sz, _rgb = C.SETTLEMENT_POINT_DEFAULT
+    root = QgsRuleBasedRenderer.Rule(sym_marker(_sz, _rgb))
+    root.setLabel("Other place")
+    root.setIsElse(True)
+    rend = QgsRuleBasedRenderer(root)
+    groups = [
+        ("\"place\" = 'city'", "City", C.SETTLEMENT_POINT_STYLES["city"]),
+        ("\"place\" = 'town'", "Town", C.SETTLEMENT_POINT_STYLES["town"]),
+        ("\"place\" = 'village'", "Village", C.SETTLEMENT_POINT_STYLES["village"]),
+        ("\"place\" IN ('suburb','neighbourhood','quarter','locality')",
+         "Suburb / neighbourhood", C.SETTLEMENT_POINT_STYLES["suburb"]),
+    ]
+    for expr, label, (size, rgb) in groups:
+        rule = QgsRuleBasedRenderer.Rule(sym_marker(size, rgb))
+        rule.setFilterExpression(expr)
+        rule.setLabel(label)
+        try:
+            root.appendChild(rule)
+        except AttributeError:
+            root.appendChildRule(rule)
+    return rend
+
+
+LAYERS["settlements_places"].setRenderer(_settlement_renderer())
+
+# Settlement labels: hierarchical size by place class + white halo, persisted
+# in the saved project (MAP-005). Filtered to meaningful place classes so
+# Goromonzi/Arcturus (towns) and every required settlement are labelled.
 try:
     lvl = LAYERS["settlements_places"]
-    ls = QgsPalLayerSettings(); ls.fieldName = "name"; ls.enabled = True
-    tf = QgsTextFormat(); tf.setSize(7); tf.setColor(QColor(20, 20, 20))
-    ls.format = tf
+    ls = QgsPalLayerSettings()
+    ls.fieldName = "name"; ls.enabled = True
+    tf = QgsTextFormat()
+    _font = QFont("Sans", 10); tf.setFont(_font)
+    tf.setColor(QColor(15, 15, 15))
+    buf = tf.buffer(); buf.setEnabled(True); buf.setSize(C.SETTLEMENT_LABEL_BUFFER_MM)
+    buf.setColor(QColor(255, 255, 255, 220)); tf.setBuffer(buf)
     try:
-        from qgis.core import QgsProperty
-        ls.dataDefinedProperties().setProperty(
-            QgsPalLayerSettings.Property.Show,
-            QgsProperty.fromExpression("CASE WHEN \"place\" IN ('city','town','village','suburb','neighbourhood') THEN 1 ELSE 0 END"))
+        ls.setFormat(tf)
+    except Exception:
+        ls.format = tf
+    props = ls.dataDefinedProperties()
+    props.setProperty(QgsPalLayerSettings.Property.Show,
+                      QgsProperty.fromExpression(C.SETTLEMENT_LABEL_SHOW_EXPR))
+    props.setProperty(QgsPalLayerSettings.Property.Size,
+                      QgsProperty.fromExpression(C.SETTLEMENT_LABEL_SIZE_EXPR))
+    try:
+        props.setProperty(QgsPalLayerSettings.Property.Priority,
+                          QgsProperty.fromExpression(C.SETTLEMENT_LABEL_PRIORITY_EXPR))
     except Exception as e:
-        print("label filter unavailable:", e)
+        print("label priority unavailable:", e)
     lvl.setLabeling(QgsVectorLayerSimpleLabeling(ls)); lvl.setLabelsEnabled(True)
 except Exception as e:
     print("label setup:", e)
 
-info = json.load(open(os.path.join(DER, "aoi_info.json")))
-bb = info["bbox_4326"]
-# central extent: Harare Province admin bbox padded (from canonical admin layer feature)
-central_rect = None
-al = LAYERS["admin_boundaries"]
-for f in al.getFeatures():
-    if f["name"] == "Harare Province": central_rect = f.geometry().boundingBox(); break
-if central_rect: central_rect.scale(1.25)
+# Land cover: categorical paletted renderer, publisher class names/RGBs for
+# the classes present in the AOI; values in the raster are never recoded.
+if "landcover" in LAYERS:
+    lc_layer = LAYERS["landcover"]
+    lc_classes = [QgsPalettedRasterRenderer.Class(
+        c["code"], QColor(c["rgb"][0], c["rgb"][1], c["rgb"][2], 255),
+        f'{c["code"]} {c["name"]}') for c in C.WC_LEGEND_PRESENT]
+    lc_renderer = QgsPalettedRasterRenderer(lc_layer.dataProvider(), 1, lc_classes)
+    lc_renderer.setNodataColor(QColor(0, 0, 0, 0))
+    lc_layer.setRenderer(lc_renderer)
+    lc_layer.saveNamedStyle(os.path.join(ROOT, "qgis/styles/landcover_esa_worldcover_2021_v200.qml"))
+    print("landcover style saved")
 
-def aoi_rect():
-    g = None
-    for f in LAYERS["aoi_project_v1"].getFeatures(): g = f.geometry(); break
-    return g.boundingBox()
+# Coverage footprints: one symbol per dataset (outline-led over hillshade).
+if "coverage_footprints" in LAYERS:
+    fp_styles = {
+        "Sentinel-2 Harare 10 m (native tile footprint)": ((200, 30, 30, 28), (200, 30, 30), 0.7, "solid"),
+        "Sentinel-2 Zimbabwe 50 m context (raster extent)": ((0, 0, 0, 0), (35, 85, 200), 0.55, "dash"),
+        "SRTM elevation 30 m (raster extent)": ((0, 0, 0, 0), (110, 110, 110), 0.55, "solid"),
+        "ESA WorldCover 2021 v200 land cover (raster extent)": ((0, 0, 0, 0), (0, 125, 60), 0.55, "dash dot"),
+    }
+    fp_cats = []
+    for ds_name, (fill, edge, ew, ostyle) in fp_styles.items():
+        try:
+            sym = sym_fill(fill, edge, ew, outline_style=ostyle)
+        except Exception:
+            sym = sym_fill(fill, edge, ew)
+        fp_cats.append(QgsRendererCategory(ds_name, sym, ds_name))
+    LAYERS["coverage_footprints"].setRenderer(QgsCategorizedSymbolRenderer("dataset", fp_cats))
 
+# Eastern built-up context: translucent rust fill - context only (MAP-006).
+if "eastern_builtup" in LAYERS:
+    LAYERS["eastern_builtup"].setRenderer(QgsSingleSymbolRenderer(
+        sym_fill((214, 62, 40, 165), (160, 32, 22, 255), 0.15)))
+
+# --- Layouts ------------------------------------------------------------------
 _layout_refs = []
-def make_layout(name, title, subtitle, extent, layer_keys, legend_keys, attr_text=None):
+
+
+def make_layout(spec):
+    name = spec["name"]
     lay = QgsPrintLayout(proj)
-    _layout_refs.append(lay)  # prevent GC deletion after manager ownership transfer
+    _layout_refs.append(lay)
     lay.setObjectName(name); lay.setName(name)
     page = QgsLayoutItemPage(lay)
     lay.pageCollection().addPage(page)
-    page.setPageSize(QgsLayoutSize(420, 297, QgsUnitTypes.LayoutMillimeters))
+    page.setPageSize(QgsLayoutSize(C.PAGE_W_MM, C.PAGE_H_MM, QgsUnitTypes.LayoutMillimeters))
     m = QgsLayoutItemMap(lay)
-    m.setRect(8, 28, 404, 238)
     lay.addLayoutItem(m)
-    m.setExtent(extent)
-    roots = [x for x in proj.layerTreeRoot().children()]
-    # visibility: set layer tree visibility per layout via map layerset
-    m.setLayers([LAYERS[k] for k in layer_keys if k in LAYERS])
+    m.attemptResize(QgsLayoutSize(C.MAP_W_MM, C.MAP_H_MM, QgsUnitTypes.LayoutMillimeters))
+    m.setPos(C.MAP_X_MM, C.MAP_Y_MM)
+    m.setExtent(QgsRectangle(*spec["extent"]))
+    # spec["layers"] is bottom->top draw order; QgsLayoutItemMap.setLayers
+    # expects top-first (layer-tree order), so reverse it. (Getting this
+    # wrong puts base imagery on top and hides every vector layer.)
+    m.setLayers([LAYERS[k] for k in reversed(spec["layers"]) if k in LAYERS])
     m.setBackgroundColor(QColor(245, 245, 240))
-    # title/labels
+
     def label(text, x, y, size, bold=False):
         it = QgsLayoutItemLabel(lay); it.setText(text)
-        f = QFont("Sans", size); f.setBold(bold); it.setFont(f)
+        f = QFont("Sans"); f.setPointSizeF(float(size)); f.setBold(bold); it.setFont(f)
         it.adjustSizeToText(); it.setPos(x, y); lay.addLayoutItem(it); return it
-    label(title, 8, 4, 16, True)
-    label(subtitle, 8, 14, 9)
-    label(attr_text or ATTR, 8, 270, 6)
-    label(CRS_LABEL, 8, 286, 6)
-    # north arrow (text fallback if svg missing)
+
+    label(spec["title"], C.MAP_X_MM, 3, 16, True)
+    label(spec["subtitle"], C.MAP_X_MM, 14, 9)
+    _attr = "\n".join("\n".join(textwrap.wrap(ln, 175)) for ln in spec["attribution"].split("\n"))
+    label(_attr, C.MAP_X_MM, C.ATTRIBUTION_Y_MM, 6.5)
+    label(C.CRS_LABEL, C.MAP_X_MM, C.CRS_Y_MM, 6.5)
     arrow_path = "/usr/share/qgis/svg/arrows/NorthArrow_02.svg"
     if os.path.exists(arrow_path):
         na = QgsLayoutItemPicture(lay); na.setPicturePath(arrow_path)
-        na.setRect(0, 0, 14, 14); na.setPos(398, 32); lay.addLayoutItem(na)
+        na.setRect(0, 0, 12, 12); na.setPos(C.NORTH_ARROW_X_MM, C.NORTH_ARROW_Y_MM)
+        lay.addLayoutItem(na)
     else:
-        label("N ↑", 402, 34, 14, True)
+        label("N \u2191", C.NORTH_ARROW_X_MM, C.NORTH_ARROW_Y_MM + 2, 14, True)
     sb = QgsLayoutItemScaleBar(lay)
     sb.setStyle("Single Box"); sb.setUnits(QgsUnitTypes.DistanceMeters)
-    sb.setNumberOfSegments(2); sb.setUnitsPerSegment(10000)
-    sb.setLinkedMap(m); sb.setPos(8, 258); lay.addLayoutItem(sb)
+    sb.setNumberOfSegments(2); sb.setUnitsPerSegment(spec["scale_seg_m"])
+    sb.setLinkedMap(m); sb.setPos(C.MAP_X_MM, C.SCALE_BAR_Y_MM); lay.addLayoutItem(sb)
     leg = QgsLayoutItemLegend(lay)
     leg.setLinkedMap(m)
     leg.setLegendFilterByMapEnabled(True)
     leg.setFilterByMapItems([m])
     leg.updateLegend()
+    try:
+        tf2 = QgsTextFormat(); tf2.setFont(QFont("Sans", 8)); leg.setStyleFont(tf2)
+    except Exception:
+        pass
+    try:
+        leg.setSymbolHeight(3.2); leg.setSymbolWidth(10.0)
+    except Exception:
+        pass
     lay.addLayoutItem(leg)
-    leg.attemptSetSceneRect(QRectF(315, 105, 100, 115))
+    leg.attemptSetSceneRect(QRectF(C.LEGEND_X_MM, C.LEGEND_Y_MM, C.LEGEND_W_MM, C.LEGEND_H_MM))
+    if spec.get("note"):
+        note_text = "\n".join(textwrap.wrap(spec["note"], 58))
+        label(note_text, C.LEGEND_X_MM, C.NOTE_Y_MM, 7.0)
     proj.layoutManager().addLayout(lay)
     exp = QgsLayoutExporter(lay)
     settings = QgsLayoutExporter.ImageExportSettings()
-    settings.dpi = 200
+    settings.dpi = C.EXPORT_DPI
     out = os.path.join(EXPORTS, name + ".png")
     res = exp.exportToImage(out, settings)
-    print(name, res)
+    print(name, res, out)
     return out
 
-proj.readLayerActions() if False else None
-aoi_ext = aoi_rect()
-central = central_rect if central_rect else aoi_ext
-over = make_layout("01_regional_overview", "Greater Harare — regional overview (project AOI v1)",
-    "Imagery base • road hierarchy • water • settlements • AOI boundary",
-    aoi_ext, ["aoi_project_v1", "settlements_places", "transport_roads", "transport_railways", "hydro_waterways", "hydro_water_bodies", "imagery", "imagery50"],
-    ["imagery", "transport_roads", "transport_railways", "hydro_waterways", "hydro_water_bodies", "settlements_places", "aoi_project_v1"])
-cen = make_layout("02_central_greater_harare", "Central Greater Harare",
-    "Harare Province extent • imagery + roads + buildings + POIs",
-    central, ["aoi_project_v1", "settlements_places", "pois", "buildings", "hydro_waterways", "transport_railways", "transport_roads", "imagery", "imagery50"],
-    ["imagery", "transport_roads", "buildings", "hydro_waterways", "pois", "settlements_places", "aoi_project_v1"])
-cor = make_layout("03_corridor_map", "Wider region — transport corridors",
-    "Hillshade base • road hierarchy • railways • settlements • AOI",
-    aoi_ext, ["aoi_project_v1", "settlements_places", "transport_roads", "transport_railways", "hydro_waterways", "admin_boundaries", "hillshade"],
-    ["hillshade", "transport_roads", "transport_railways", "hydro_waterways", "settlements_places", "admin_boundaries", "aoi_project_v1"])
-cov = make_layout("04_coverage_data_quality", "Coverage / data quality",
-    "AOI vs Sentinel-2 Harare tile (40 m overview raster extent) • SRTM elevation extent • settlement anchors — see VALIDATION_REPORT.md for valid-pixel sampling",
-    aoi_ext, ["aoi_project_v1", "settlements_places", "imagery", "imagery50", "elevation"],
-    ["elevation", "imagery", "settlements_places", "aoi_project_v1"])
-if "landcover" in LAYERS:
-    lcover = make_layout("05_landcover_overview", "Greater Harare — land cover overview",
-        "ESA WorldCover 10 m 2021 v200 categorical classes • settlements • project AOI",
-        aoi_ext, ["aoi_project_v1", "settlements_places", "landcover"],
-        ["landcover", "settlements_places", "aoi_project_v1"],
-        attr_text=("Land cover: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed\n"
-                   "by ESA WorldCover consortium (ESA WorldCover 10 m 2021 v200, CC BY 4.0) • Settlements: © OpenStreetMap contributors (ODbL 1.0)"))
-else:
-    print("landcover raster absent - skipping 05_landcover_overview layout")
 
-# layer tree order/groups in main project
-root = proj.layerTreeRoot()
-for key in ["aoi_project_v1", "settlements_places", "pois", "buildings", "transport_roads", "transport_railways",
-            "hydro_waterways", "hydro_water_bodies", "landuse_natural", "admin_boundaries", "imagery", "hillshade", "elevation",
-            "landcover"]:
-    if key not in LAYERS: continue
-    node = root.findLayer(LAYERS[key].id())
-    if node: root.insertChildNode(0, node.clone()) if False else None
+for spec in C.LAYOUTS:
+    missing = [k for k in spec["layers"] if k not in LAYERS]
+    if missing:
+        print(f"WARNING: layout {spec['name']} missing layers {missing} - skipping")
+        continue
+    make_layout(spec)
+
+# Sensible default layer-tree visibility in the canvas (layouts unaffected):
+# base imagery + transport/water/settlements/AOI on, detail layers off.
+_root = proj.layerTreeRoot()
+_default_on = {"imagery", "imagery50", "transport_roads", "transport_railways",
+               "hydro_waterways", "hydro_water_bodies", "settlements_places", "aoi_project_v1"}
+for key, layer in LAYERS.items():
+    node = _root.findLayer(layer.id())
+    if node:
+        node.setItemVisibilityChecked(key in _default_on)
+
 os.makedirs(os.path.join(ROOT, "qgis"), exist_ok=True)
 qgs_path = os.path.join(ROOT, "qgis/greater_harare.qgs")
 proj.write(qgs_path)
-# rewrite absolute data paths to project-relative (../data/derived/...)
 txt = open(qgs_path).read()
 txt = txt.replace(ROOT.rstrip("/") + "/", "../")
 open(qgs_path, "w").write(txt)
