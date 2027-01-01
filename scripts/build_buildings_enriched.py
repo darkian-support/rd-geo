@@ -529,6 +529,10 @@ def main():
     lyr_exc = create_layer(ds, B.EXCLUSIONS_LAYER, ogr.wkbPoint, exc_fields)
     defn_ext, defn_enr, defn_exc = lyr_ext.GetLayerDefn(), lyr_enr.GetLayerDefn(), lyr_exc.GetLayerDefn()
 
+    # Bulk writes run in one transaction per layer: without this the GPKG
+    # driver commits per feature and 2.4M inserts take ~1 hour of journal
+    # churn on this runner; with it they complete in well under a minute.
+    ds.StartTransaction()
     for item in kept:
         f = ogr.Feature(defn_ext)
         ref, v = google_match.get(item["row_index"], (None, None))
@@ -552,7 +556,10 @@ def main():
         })
         f.SetGeometry(ogr.CreateGeometryFromWkb(item["wkb"]))
         lyr_ext.CreateFeature(f); f = None
+    ds.CommitTransaction()
+    print(f"wrote {B.EXTERNAL_LAYER}", flush=True)
 
+    ds.StartTransaction()
     osm_refs_seen = set()
     for e in osm_store:
         ref = e["ref"]
@@ -621,7 +628,10 @@ def main():
         f.SetGeometry(ogr.CreateGeometryFromWkb(item["wkb"]))
         lyr_enr.CreateFeature(f); f = None
         counters.add("enriched", item["centroid"][0], item["centroid"][1], item["area"])
+    ds.CommitTransaction()
+    print(f"wrote {B.ENRICHED_LAYER}", flush=True)
 
+    ds.StartTransaction()
     for (row_index, plus_code, confidence, thr, token, reason, lat, lon) in exclusions:
         f = ogr.Feature(defn_exc)
         set_fields(f, {
@@ -638,6 +648,8 @@ def main():
         pt.Transform(ct_4326_metric)
         f.SetGeometry(pt)
         lyr_exc.CreateFeature(f); f = None
+    ds.CommitTransaction()
+    print(f"wrote {B.EXCLUSIONS_LAYER}", flush=True)
     ds = None
 
     # --- Coverage summaries ---------------------------------------------------
