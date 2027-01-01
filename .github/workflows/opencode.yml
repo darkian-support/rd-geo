@@ -17,6 +17,11 @@ on:
         required: true
         default: '53104845426'
         type: string
+      building_bundle_run_id:
+        description: Verified building-footprint bundle run ID (overrides and becomes the next default)
+        required: true
+        default: '53132730721'
+        type: string
       model:
         description: OpenCode model identifier
         required: true
@@ -159,11 +164,62 @@ jobs:
             echo "- bundle_id: $BUNDLE_ID"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Validate building bundle run ID
+        id: buildings
+        shell: bash
+        env:
+          BUILDING_RUN_ID: ${{ inputs.building_bundle_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILDING_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::building_bundle_run_id must be numeric"; exit 1; }
+          echo "run_id=$BUILDING_RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download exact building source bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: red-dust-building-source-bundle
+          run-id: ${{ steps.buildings.outputs.run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: data/building-bundle-download
+
+      - name: Restore and verify building source bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s data/building-bundle-download/data/building-source-manifest.json
+          mkdir -p data/raw/buildings
+          cp -a data/building-bundle-download/data/raw/buildings/. data/raw/buildings/
+          cp data/building-bundle-download/data/building-source-manifest.json data/building-source-manifest.json
+          cp data/building-bundle-download/data/building_acquisition.json data/building_acquisition.json
+          python scripts/verify_building_bundle.py --root . --manifest data/building-source-manifest.json
+          BUNDLE_ID=$(python3 -c "import json; print(json.load(open('data/building-source-manifest.json'))['bundle_id'])")
+          python3 - <<PYEOF
+          import json, datetime
+          rec = {
+            "building_bundle_run_id": "${{ steps.buildings.outputs.run_id }}",
+            "artifact_name": "red-dust-building-source-bundle",
+            "bundle_id": "$BUNDLE_ID",
+            "verified_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "manifest": "data/building-source-manifest.json",
+            "restored_to": ["data/raw/buildings/"],
+          }
+          json.dump(rec, open("data/building_bundle_consumption.json", "w"), indent=1)
+          PYEOF
+          echo "Verified building bundle run ID: ${{ steps.buildings.outputs.run_id }} bundle_id=$BUNDLE_ID"
+          {
+            echo "## Building source bundle consumed"
+            echo "- building_bundle_run_id: ${{ steps.buildings.outputs.run_id }}"
+            echo "- artifact_name: red-dust-building-source-bundle"
+            echo "- bundle_id: $BUNDLE_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Persist selected bundle run IDs as next dispatch defaults
         shell: bash
         env:
           SOURCE_RUN_ID: ${{ steps.source.outputs.run_id }}
           LANDCOVER_RUN_ID: ${{ steps.landcover.outputs.run_id }}
+          BUILDING_RUN_ID: ${{ steps.buildings.outputs.run_id }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -175,6 +231,7 @@ jobs:
           values = {
               "source_bundle_run_id": os.environ["SOURCE_RUN_ID"],
               "landcover_bundle_run_id": os.environ["LANDCOVER_RUN_ID"],
+              "building_bundle_run_id": os.environ["BUILDING_RUN_ID"],
           }
           for name, value in values.items():
               if not value.isdigit():
@@ -294,9 +351,11 @@ jobs:
           - Do NOT re-download the BGS Zenodo archive or the Geofabrik PBF; there is no fallback. Use the restored files at `data/raw/zimbabwe_open_gis_data.zip` and `data/raw/zimbabwe-261230.osm.pbf`. Extract only specific entries you need.
           - Record the consumed bundle (run ID, artifact name, bundle_id from `data/source_bundle_consumption.json`) in your processing report.
 
-          LANDCOVER SOURCE BUNDLE (OPTIONAL, Ticket 003)
-          - If input `landcover_bundle_run_id` was supplied, the workflow downloaded artifact `red-dust-landcover-source-bundle` from that exact run, restored it to `data/raw/landcover/`, verified `data/landcover-source-manifest.json` with `scripts/verify_landcover_bundle.py`, and recorded consumption in `data/landcover_bundle_consumption.json`. Use those restored files; do not re-download a different version (fail closed already happened if missing/invalid).
-          - If it was omitted, this is a first land-cover acquisition run: acquire the selected product per the ticket, create the separate land-cover manifest, and the workflow will upload `red-dust-landcover-source-bundle` afterwards. Later tickets pass the producing run ID (reported in the workflow summary) as `landcover_bundle_run_id`; never hardcode a run ID in repository files.
+          LANDCOVER SOURCE BUNDLE (Ticket 003)
+          - The workflow downloaded artifact `red-dust-landcover-source-bundle` from the exact run ID given as `landcover_bundle_run_id`, restored it to `data/raw/landcover/`, verified `data/landcover-source-manifest.json` with `scripts/verify_landcover_bundle.py`, and recorded consumption in `data/landcover_bundle_consumption.json`. Use those restored files; do not re-download a different version. The workflow fails closed if the artifact or any verified file is missing/invalid.
+
+          BUILDING SOURCE BUNDLE (MANDATORY, Ticket 007)
+          - The workflow downloaded artifact `red-dust-building-source-bundle` from the exact run ID given as `building_bundle_run_id`, restored it to `data/raw/buildings/`, verified `data/building-source-manifest.json` with `scripts/verify_building_bundle.py`, and recorded consumption in `data/building_bundle_consumption.json`. Use those restored files; do not re-download or substitute a different version. The workflow fails closed if the artifact or any verified file is missing/invalid.
 
           EXECUTION
           1. Inspect environment capacity and available GIS tooling.
