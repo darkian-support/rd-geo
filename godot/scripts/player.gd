@@ -118,15 +118,15 @@ func _physics_process(_delta: float) -> void:
 	if external_drive:
 		speed = Vector2(external_velocity.x, external_velocity.z).length()
 	var basis_yaw := Basis(Vector3.UP, yaw)
-	var dir3 := (basis_yaw * Vector3(wish.x, 0.0, wish.y if not external_drive else wish.y))
-	# For touch joystick, wish.y forward is -joy.y handled above via Vector3(x,0,-f);
-	# joystick drag up (negative y) should move forward:
+	var dir3 := basis_yaw * Vector3(wish.x, 0.0, wish.y)
+	# Touch joystick: drag up (negative joy y) moves forward (-Z local).
 	if not external_drive and _joy_vector != Vector2.ZERO:
 		dir3 = basis_yaw * Vector3(_joy_vector.x, 0.0, _joy_vector.y)
 	if dir3.length() > 0.001:
-		dir3 = dir3.normalized() * minf(1.0, wish.length()) * speed if not external_drive else dir3
-	velocity.x = dir3.x
-	velocity.z = dir3.z
+		if not external_drive:
+			dir3 = dir3.normalized() * minf(1.0, wish.length()) * speed
+		velocity.x = dir3.x
+		velocity.z = dir3.z
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0

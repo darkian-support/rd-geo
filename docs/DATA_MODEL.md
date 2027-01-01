@@ -73,6 +73,21 @@ Produced by `scripts/build_buildings_enriched.py` from the unchanged OSM `buildi
 
 **Coverage statistics** (`data/derived/building_integration_info.json`, summarised in `docs/reports/BUILDING_FOOTPRINT_INTEGRATION_REPORT.md`): 3 km centroid-within-anchor circles for all eight settlement anchors (overlapping, Ticket-005-comparable), plus a complete subregion partition — a feature's centroid belongs to its nearest anchor's subregion when within 10 km, otherwise `rural_remainder` (labels: `central_harare`, `chitungwiza`, `epworth`, `norton_western_corridor`, `ruwa`, `goromonzi`, `arcturus`, `domboshava_northern_corridor`, `rural_remainder`) with 100 m-grid-estimated subregion AOI areas for densities.
 
+## Runtime export (Ticket 008)
+
+`artifacts/runtime_world/` (gitignored; workflow artifact
+`red-dust-runtime-world`) is a **derived, engine-facing** product built by
+`scripts/export_runtime_world.py` from the canonical layers above; it never
+writes back to `canonical.gpkg`. The contract (projected→Godot axes, 1800 m
+chunk grid, deterministic `export_id`, per-chunk GLB + `chunk.json` +
+`lineage.json` sidecars, source-separated building policy) is defined in
+`docs/RUNTIME_EXPORT_FORMAT.md` and `scripts/runtime_world.py`, and verified
+fail-closed by `scripts/verify_runtime_export.py`. Note for consumers of
+`buildings_external_google_v3`: `dup_osm_id` is stored prefixed
+(`osm:<bare osm_id>`), while the OSM layers carry the bare numeric id —
+normalise before joining (the exporter does). Canonical schemas above are
+unchanged by Ticket 008.
+
 ## Naming
 
 Stable lower_snake_case layers as above in one GeoPackage per collection (canonical vectors) plus separate rasters. Raw/filtered intermediates live under `data/derived/scratch|intermediate/` (gitignored).

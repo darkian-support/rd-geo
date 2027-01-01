@@ -81,6 +81,13 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def normalize_osm_ref(v):
+    """dup_osm_id values are stored as 'osm:<id>' while the canonical
+    OSM layers carry the bare numeric osm_id; normalize to bare id."""
+    s = str(v)
+    return s[len("osm:"):] if s.startswith("osm:") else s
+
+
 def field_idx(layer, name):
     return layer.GetLayerDefn().GetFieldIndex(name)
 
@@ -194,6 +201,7 @@ class HeightGrid:
     def _fill_nan(self, grid):
         """Iterative frontier fill: each unfilled point takes the mean of
         its valid 4-neighbours (nearest-neighbour dilation). Counted."""
+        np = self.np
         filled = 0
         for _ in range(10000):
             nan_mask = np.isnan(grid)
@@ -300,7 +308,7 @@ def containment_audit(ds):
     for f in lyr:
         dup = fval(f, fi_dup)
         if dup:
-            rows.append((str(fval(f, fi_fid)), str(dup), float(fval(f, fi_iou, 0.0) or 0.0)))
+            rows.append((str(fval(f, fi_fid)), normalize_osm_ref(dup), float(fval(f, fi_iou, 0.0) or 0.0)))
     rows.sort(key=lambda r: (r[2], r[0], r[1]))
     n = len(rows)
     sample_idx = set()
@@ -616,7 +624,7 @@ class ChunkBuilder:
         for feat in g_lyr:
             gid = str(fval(feat, fi_gid, "") or "")
             dup = fval(feat, fi_dup)
-            dup = str(dup) if dup else ""
+            dup = normalize_osm_ref(dup) if dup else ""
             seen_google.add(gid)
             if dup and policy == "osm_preferred_source_separated":
                 google_matched_not_rendered.append([gid, f"osm:{dup}"])
@@ -699,7 +707,7 @@ def main():
     aoi_layer.ResetReading()
     aoi_feat = aoi_layer.GetNextFeature()
     aoi_geom = aoi_feat.GetGeometryRef().Clone(); aoi_srs = aoi_layer.GetSpatialRef()
-    minx, miny, maxx, maxy = aoi_geom.GetEnvelope()
+    minx, maxx, miny, maxy = aoi_geom.GetEnvelope()  # OGR order: (minx, maxx, miny, maxy)
     aoi_area_m2 = aoi_geom.GetArea()
 
     grid_chunks = rw.chunks_for_envelope(minx, miny, maxx, maxy)
@@ -743,7 +751,7 @@ def main():
     for feat in g_lyr:
         dup = fval(feat, fi_dup)
         if dup:
-            matched_by_osm.setdefault(str(dup), []).append(str(fval(feat, fi_gid, "") or ""))
+            matched_by_osm.setdefault(normalize_osm_ref(dup), []).append(str(fval(feat, fi_gid, "") or ""))
     print(f"matched OSM ids with >=1 Google duplicate: {len(matched_by_osm)}", flush=True)
 
     # spawns (settlement place coords from derived aoi_info when present)

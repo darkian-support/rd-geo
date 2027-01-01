@@ -503,8 +503,8 @@ func _run_autotest() -> void:
 	var chunk_centre := Vector3(float(sc_g[0]) * CHUNK_M + 900.0, 0.0, -(float(sc_g[1]) * CHUNK_M + 900.0))
 	var max_ray_err := 0.0
 	for off in probe_offsets:
-		var px := chunk_centre.x + off.x
-		var pz := chunk_centre.z + off.y
+		var px: float = chunk_centre.x + float(off.x)
+		var pz: float = chunk_centre.z + float(off.y)
 		var expect = height_at_godot(px, pz)
 		if expect == null:
 			continue

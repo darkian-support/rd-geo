@@ -102,3 +102,22 @@ Verified 2027-01-01 from primary publisher sources (documentation page preserved
 - `EVALUATED_NOT_USED` — measured (Microsoft Global ML legacy Zimbabwe; Overture Buildings 2026-12-16.0, Ticket 007) but not acquired into a bundle or integrated; a recorded licence discrepancy (Microsoft CDLA Permissive 2.0 vs ODbL) remains unresolved and no licence was inferred.
 
 Every acquired file's provenance (URL, version, timestamps, size, checksum, licence, attribution) is machine-readable in `data/manifest.json` with the full BGS entry inventory in `data/bgs_file_manifest.json`; land-cover provenance is machine-readable in `data/landcover-source-manifest.json` (+ `data/landcover_acquisition.json`); building provenance is machine-readable in `data/building-source-manifest.json` (+ `data/building_acquisition.json`).
+
+## Runtime packaging (Ticket 008)
+
+No new source is acquired for the runtime world. The Godot export
+(`artifacts/runtime_world/`, contract in `docs/RUNTIME_EXPORT_FORMAT.md`)
+derives only from the canonical layers above and records the three
+consumed bundle ids (source `rd-source-16b6e7d235af4ac68ad0ad6eb1131d41`,
+land-cover `rd-landcover-e40e0b59c98ec01d7ade4dc13033ed9a`, buildings
+`rd-buildings-1cd686dbd35f6ca5281ac87da8384361`) plus per-dataset
+licences in its manifest, with per-feature lineage in each chunk's
+`lineage.json`. Licences are **not** merged or relicensed by packaging:
+OSM-derived geometry (roads/railways/OSM buildings, and terrain sampled
+from the BGS SRTM entry) remains under its source terms (ODbL-1.0 for
+OSM content; SRTM public domain per the BGS record), Google footprints
+remain CC BY 4.0 elected, and ESA WorldCover (CC BY 4.0) is evaluated
+but not baked into the v1 runtime meshes. Synthetic building heights
+and road widths in the export are rendering parameters, not source
+attributes, and carry no licence claim. The open ODbL redistribution
+question for game use noted in Ticket 007 is unchanged by packaging.
