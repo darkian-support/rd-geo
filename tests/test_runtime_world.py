@@ -168,10 +168,21 @@ def _mini_export(tmp):
             "positions": [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, -1.0)],
             "normals": [(0.0, 1.0, 0.0)] * 3, "indices": [0, 1, 2], "material": 0}]}],
             [{"name": "m"}])
+        heights = [[1400.0] * 31 for _ in range(31)]
+        lod_heights = {}
+        for lod_name, stride in (("lod1", 2), ("lod2", 5)):
+            sub, _idx = rw.subsample_heights(heights, stride)
+            lod_heights[lod_name] = {"stride": stride, "step_m": 60.0 * stride, "heights_m": sub}
+        collision = json.dumps({"chunk_id": cid, "schema": "rd-collision-v1",
+                                "boxes": [], "counts": {"boxes": 0, "by_origin": {}}}).encode()
         files = {"terrain": tri, "roads": tri, "buildings": tri,
-                 "lineage": b"{}", "chunk": json.dumps({"terrain": {"heights_m": [[1400.0] * 31 for _ in range(31)]}}).encode()}
+                 "terrain_lod1": tri, "terrain_lod2": tri, "roads_lod1": tri,
+                 "buildings_lod1": tri, "buildings_lod2": tri,
+                 "lineage": b"{}", "collision": collision,
+                 "chunk": json.dumps({"terrain": {"heights_m": heights,
+                                                   "lod_heights": lod_heights}}).encode()}
         for name, data in sorted(files.items()):
-            p = os.path.join(cdir, f"{name}.glb" if name in ("terrain", "roads", "buildings") else f"{name}.json")
+            p = os.path.join(cdir, f"{name}.glb" if name.endswith((".glb",)) or name in ("terrain", "roads", "buildings", "terrain_lod1", "terrain_lod2", "roads_lod1", "buildings_lod1", "buildings_lod2") else f"{name}.json")
             rel = os.path.relpath(p, tmp)
             open(p, "wb").write(data)
             assets[name] = {"path": rel, "size_bytes": len(data),
@@ -180,10 +191,26 @@ def _mini_export(tmp):
         nb = {}
         for dname, (nx, ny) in rw.neighbours(cx, cy).items():
             nb[dname] = rw.chunk_id(nx, ny) if (nx, ny) in [(0, 0), (1, 0)] else None
+        v, t, s = rw.glb_mesh_stats(tri)
+
+        def lod_entry(asset, **kw):
+            return {"asset": asset, "vertices": v, "triangles": t, "surfaces": s, **kw}
         chunks.append({"chunk_id": cid, "chunk_grid": [cx, cy],
                        "bounds_projected_m": {"min_east": b[0], "min_north": b[1],
                                               "max_east": b[2], "max_north": b[3]},
-                       "neighbours": nb, "assets": assets, "counts": {}})
+                       "neighbours": nb, "assets": assets, "counts": {},
+                       "lods": {
+                           "terrain": {"lod0": lod_entry("terrain", step_m=60.0),
+                                       "lod1": lod_entry("terrain_lod1", step_m=120.0),
+                                       "lod2": lod_entry("terrain_lod2", step_m=300.0)},
+                           "roads": {"lod0": lod_entry("roads", source_features=0),
+                                     "lod1_far": lod_entry("roads_lod1", source_features=0)},
+                           "buildings": {"lod0": lod_entry("buildings", rendered=1),
+                                         "lod1": lod_entry("buildings_lod1", rendered=1),
+                                         "lod2": lod_entry("buildings_lod2", rendered=1)},
+                           "collision": {"asset": "collision", "boxes": 0,
+                                         "by_origin": {"osm": 0, "google_open_buildings_v3": 0}},
+                       }})
         inventory.append({"chunk_id": cid, "assets": {k: v["sha256"] for k, v in assets.items()}})
     export_id = rw.compute_export_id(settings, bundles, sorted(inventory, key=lambda e: e["chunk_id"]))
     man = {"schema_version": rw.EXPORT_SCHEMA_VERSION, "export_id": export_id,
@@ -242,6 +269,39 @@ class ManifestVerificationTest(unittest.TestCase):
         errors, _ = vr.verify(self.tmp, "runtime-manifest.json")
         self.assertTrue(any("seam" in e for e in errors), errors)
 
+    def test_v1_schema_still_verifies(self):
+        # Ticket 008 (schema 1.0.0) exports must remain verifiable by
+        # the v2-aware verifier: strip LOD assets, recompute the v1
+        # export_id with schema_version="1.0.0".
+        mpath = os.path.join(self.tmp, "runtime-manifest.json")
+        man = json.load(open(mpath))
+        man["schema_version"] = "1.0.0"
+        for ch in man["chunks"]:
+            for k in ("terrain_lod1", "terrain_lod2", "roads_lod1",
+                      "buildings_lod1", "buildings_lod2", "collision"):
+                ch["assets"].pop(k, None)
+            ch.pop("lods", None)
+        bundles = {k: v["bundle_id"] for k, v in man["source_bundles"].items()}
+        inventory = [{"chunk_id": ch["chunk_id"],
+                      "assets": {k: v["sha256"] for k, v in sorted(ch["assets"].items())}}
+                     for ch in man["chunks"]]
+        man["export_id"] = rw.compute_export_id(
+            man["settings"], bundles, sorted(inventory, key=lambda e: e["chunk_id"]),
+            schema_version="1.0.0")
+        man["totals"]["asset_bytes_total"] = sum(
+            a["size_bytes"] for ch in man["chunks"] for a in ch["assets"].values())
+        json.dump(man, open(mpath, "w"), indent=1, sort_keys=True)
+        errors, _ = vr.verify(self.tmp, "runtime-manifest.json")
+        self.assertEqual([], errors)
+
+    def test_missing_lod_asset_fails_v2(self):
+        mpath = os.path.join(self.tmp, "runtime-manifest.json")
+        man = json.load(open(mpath))
+        man["chunks"][0]["assets"].pop("buildings_lod2")
+        json.dump(man, open(mpath, "w"), indent=1, sort_keys=True)
+        errors, _ = vr.verify(self.tmp, "runtime-manifest.json")
+        self.assertTrue(any("buildings_lod2" in e for e in errors), errors)
+
     def test_bad_export_id_fails(self):
         mpath = os.path.join(self.tmp, "runtime-manifest.json")
         man = json.load(open(mpath))
@@ -294,8 +354,14 @@ class GodotHarnessTest(unittest.TestCase):
         for needle in ("load_threaded_request", "HeightMapShape3D", "_desired_chunks",
                        "_unload_far_chunks", "--autotest", "crossed into chunk",
                        "get_tree().quit(0)", "get_tree().quit(1)",
-                       "--screenshot", "create_trimesh_collision"):
+                       "--screenshot", "--benchmark=", "tier_for_distance",
+                       "_desired_tier", "collision.json", "_collision_scan",
+                       "_pump_collision_queue", "collision_activation_distance_m",
+                       "_lod_tier_counts", "rd-benchmark-v1"):
             self.assertIn(needle, main, needle)
+        # Ticket 009: render-mesh trimesh collision must be gone;
+        # collision comes from precomputed boxes only.
+        self.assertNotIn("create_trimesh_collision", main)
 
     def test_player_touch_and_desktop_input(self):
         player = self._read("godot/scripts/player.gd")

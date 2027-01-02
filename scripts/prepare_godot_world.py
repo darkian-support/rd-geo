@@ -91,7 +91,11 @@ def main():
     subset["subset_note"] = (f"Godot test-region subset copied by scripts/prepare_godot_world.py: "
                              f"chunk neighbourhoods (centre,radius)={centres} "
                              f"({len(wanted)} of {len(man['chunks'])} full-export chunks); "
-                             f"the full AOI export remains authoritative in artifacts/runtime_world/.")
+                             f"schema {man.get('schema_version')} assets copied per chunk include "
+                             f"all LOD tiers and collision.json when present (Ticket 009 v2); "
+                             f"this subset is NOT the complete AOI export - the full AOI export "
+                             f"remains authoritative in artifacts/runtime_world/. "
+                             f"APKs built from this subset contain only these {len(wanted)} chunks.")
     subset["totals"] = {"chunks": len(wanted),
                         "asset_bytes_total": sum(a["size_bytes"] for ch in wanted.values() for a in ch["assets"].values()),
                         "unique_source_features_seen": man["totals"]["unique_source_features_seen"],

@@ -28,6 +28,7 @@ EXPECTED_UPLOAD_NAMES = {
     "red-dust-landcover-source-bundle", "red-dust-map-audit",
     "red-dust-geographic-map-products", "geodata-opencode-log",
     "red-dust-building-source-bundle", "red-dust-runtime-world",
+    "red-dust-android-debug-apk",
 }
 
 
@@ -187,6 +188,27 @@ class BuildingBundleWorkflowTest(unittest.TestCase):
         self.assertIn("artifacts/runtime_world/runtime-manifest.json", text)
         self.assertIn("scripts/verify_runtime_export.py --root . --manifest "
                       "artifacts/runtime_world/runtime-manifest.json", text)
+
+    def test_android_apk_verification_precedes_upload(self):
+        # Ticket 009: verify (package, ABI, signature, hash, metadata)
+        # must run BEFORE the upload step, upload gated on its success,
+        # 90-day retention, artifact name exact.
+        text = _text()
+        verify = text.index("name: Verify Android debug APK for publication (Ticket 009)")
+        upload = text.index("name: Upload Android debug APK (Ticket 009)")
+        agent = text.index("name: Execute geographic ticket and publish checkpoints")
+        self.assertLess(agent, verify)
+        self.assertLess(verify, upload)
+        vblock = text[verify:upload]
+        for needle in ("godot/build/red-dust-debug.apk", "org.reddust.harare",
+                       "arm64-v8a", "apksigner", "build-metadata.json",
+                       "sha256"):
+            self.assertIn(needle, vblock, needle)
+        ublock = text[upload:upload + 800]
+        self.assertIn("name: red-dust-android-debug-apk", ublock)
+        self.assertIn("retention-days: 90", ublock)
+        self.assertIn("steps.android_apk.outcome == 'success'", ublock)
+        self.assertIn("steps.agent.outcome == 'success'", ublock)
 
 
 if __name__ == "__main__":
