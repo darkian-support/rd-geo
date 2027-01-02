@@ -357,6 +357,123 @@ def road_width_for_class(highway, settings=None):
     return float(widths.get(highway, DEFAULT_SETTINGS["default_road_width_m"]))
 
 
+def _point_seg_distance(p, a, b):
+    ax, ay = a; bx, by = b; px, py = p
+    dx, dy = bx - ax, by - ay
+    seg2 = dx * dx + dy * dy
+    if seg2 <= 0.0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg2))
+    return math.hypot(px - (ax + dx * t), py - (ay + dy * t))
+
+
+def _dp_keep(points, tolerance):
+    """Indices kept by Douglas-Peucker on an open polyline. Kept points
+    are original points; every dropped point lies within `tolerance`
+    of the kept polyline (segments between kept points)."""
+    n = len(points)
+    if n <= 2:
+        return list(range(n))
+    keep = [False] * n
+    keep[0] = keep[n - 1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        dmax = -1.0; imax = -1
+        for i in range(a + 1, b):
+            d = _point_seg_distance(points[i], points[a], points[b])
+            if d > dmax:
+                dmax = d; imax = i
+        if imax >= 0 and dmax > tolerance:
+            keep[imax] = True
+            stack.append((a, imax)); stack.append((imax, b))
+    return [i for i in range(n) if keep[i]]
+
+
+def simplify_ring(ring, tolerance):
+    """Douglas-Peucker simplification of a closed ring within tolerance.
+
+    Returns a subset of the original (non-duplicated) ring vertices in
+    original order; the closing vertex is not repeated. Falls back to
+    the cleaned original ring when simplification would degenerate.
+    Every deviation between original and simplified edge is
+    <= tolerance by construction (dropped vertices lie within
+    tolerance of kept segments)."""
+    pts = [(float(x), float(y)) for x, y in ring]
+    if len(pts) >= 2 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-9:
+        pts = pts[:-1]
+    cleaned = []
+    for p in pts:
+        if not cleaned or math.hypot(p[0] - cleaned[-1][0], p[1] - cleaned[-1][1]) > 1e-9:
+            cleaned.append(p)
+    pts = cleaned
+    if len(pts) < 5 or tolerance <= 0:
+        return pts
+    # anchor pair: vertex 0 and the vertex farthest from it; simplify
+    # the two arcs independently.
+    d2 = [(p[0] - pts[0][0]) ** 2 + (p[1] - pts[0][1]) ** 2 for p in pts]
+    far = max(range(len(pts)), key=lambda i: d2[i])
+    if far == 0:
+        return pts
+    arc_a = pts[:far + 1]
+    arc_b = pts[far:] + [pts[0]]
+    kept_a = [arc_a[i] for i in _dp_keep(arc_a, tolerance)]
+    kept_b = [arc_b[i] for i in _dp_keep(arc_b, tolerance)]
+    out = kept_a[:-1] + kept_b[:-1]
+    if len(out) < 3 or abs(signed_area(out)) < 1e-9:
+        return pts
+    return out
+
+
+def simplify_polyline(points, tolerance):
+    """Douglas-Peucker on an open polyline; endpoints always kept."""
+    pts = [(float(x), float(y)) for x, y in points]
+    if len(pts) <= 2 or tolerance <= 0:
+        return pts
+    return [pts[i] for i in _dp_keep(pts, tolerance)]
+
+
+def subsample_heights(rows, stride):
+    """Subsample a square height grid (south->north rows) every
+    `stride` rows/cols, always including the last row/col so chunk
+    edges stay aligned with the full-resolution grid."""
+    n = len(rows)
+    idx = list(range(0, n, stride))
+    if idx[-1] != n - 1:
+        idx.append(n - 1)
+    return [[rows[r][c] for c in idx] for r in idx], idx
+
+
+def ring_bbox(ring):
+    xs = [p[0] for p in ring]; ys = [p[1] for p in ring]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def glb_mesh_stats(data):
+    """(vertices, triangles, surfaces) parsed from GLB bytes."""
+    import struct as _struct
+    if len(data) < 20 or data[:4] != b"glTF":
+        raise ValueError("not a GLB payload")
+    clen, ctype = _struct.unpack_from("<I4s", data, 12)
+    if ctype != b"JSON":
+        raise ValueError("first GLB chunk is not JSON")
+    doc = json.loads(data[20:20 + clen])
+    verts = tris = surfaces = 0
+    for mesh in doc.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            surfaces += 1
+            pos = prim["attributes"]["POSITION"]
+            verts += int(doc["accessors"][pos]["count"])
+            idx = prim.get("indices")
+            if idx is not None:
+                tris += int(doc["accessors"][idx]["count"]) // 3
+            else:
+                tris += int(doc["accessors"][pos]["count"]) // 3
+    return verts, tris, surfaces
+
+
 def canonical_json(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"))
 

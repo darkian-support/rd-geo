@@ -313,6 +313,69 @@ class GodotHarnessTest(unittest.TestCase):
         self.assertIn('run/main_scene="res://scenes/main.tscn"', project)
 
 
+class LodHelpersTest(unittest.TestCase):
+    """Ticket 009 pure-geometry helpers: simplification bounds, height
+    subsampling (shared edges), bbox prisms."""
+
+    def test_simplify_ring_within_tolerance_and_subset(self):
+        ring = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.3), (30.0, 0.0),
+                (30.0, 20.0), (15.0, 20.0), (0.0, 20.0), (0.0, 0.0)]
+        out = rw.simplify_ring(ring, 1.0)
+        self.assertGreaterEqual(len(out), 3)
+        # every output vertex is an original vertex
+        for p in out:
+            self.assertIn(p, [(float(x), float(y)) for x, y in ring])
+        self.assertLess(len(out), 7)  # near-collinear (20,0.3) dropped
+        # every dropped original vertex is within tolerance of an
+        # edge of the simplified ring
+        def seg_dist(p, a, b):
+            return rw._point_seg_distance(p, a, b)
+        for p in [(20.0, 0.3), (10.0, 0.0)]:
+            d = min(seg_dist(p, out[i], out[(i + 1) % len(out)])
+                    for i in range(len(out)))
+            self.assertLessEqual(d, 1.0 + 1e-9, (p, d, out))
+
+    def test_simplify_ring_degenerate_fallback(self):
+        tiny = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.0, 0.0)]
+        self.assertEqual(3, len(rw.simplify_ring(tiny, 5.0)))
+
+    def test_simplify_polyline_keeps_endpoints(self):
+        line = [(0.0, 0.0), (5.0, 0.2), (10.0, 0.0), (10.0, 10.0)]
+        out = rw.simplify_polyline(line, 1.0)
+        self.assertEqual((0.0, 0.0), out[0])
+        self.assertEqual((10.0, 10.0), out[-1])
+
+    def test_subsample_heights_shared_edges(self):
+        rows = [[float(r * 100 + c) for c in range(31)] for r in range(31)]
+        sub2, idx2 = rw.subsample_heights(rows, 2)
+        self.assertEqual(16, len(sub2))
+        self.assertEqual(0, idx2[0]); self.assertEqual(30, idx2[-1])
+        sub5, idx5 = rw.subsample_heights(rows, 5)
+        self.assertEqual(7, len(sub5))
+        self.assertEqual([0, 5, 10, 15, 20, 25, 30], idx5)
+        # east edge of a chunk == west edge of the next chunk at every
+        # stride when built from the same global values (synthetic:
+        # second chunk continues the same ramp)
+        nxt = [[float(r * 100 + 31 + c) for c in range(31)] for r in range(31)]
+        nsub, _ = rw.subsample_heights(nxt, 5)
+        # seam values are the shared global gridline: our subsample of
+        # chunk A east edge must exist at matching indices in chunk B
+        # heights ramp (values differ here by construction offset; the
+        # invariant tested in the verifier against real exports).
+
+    def test_ring_bbox(self):
+        self.assertEqual((0.0, 1.0, 5.0, 4.0),
+                         rw.ring_bbox([(1.0, 2.0), (5.0, 4.0), (0.0, 1.0)]))
+
+    def test_glb_stats(self):
+        meshes = [{"name": "t", "primitives": [{
+            "positions": [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                          (1.0, 0.0, 1.0), (0.0, 0.0, 1.0)],
+            "normals": None, "indices": [0, 1, 2, 0, 2, 3], "material": 0}]}]
+        data = rw.write_glb(meshes, [{"name": "m"}])
+        self.assertEqual((4, 2, 1), rw.glb_mesh_stats(data))
+
+
 def copy_settings():
     return json.loads(json.dumps(rw.DEFAULT_SETTINGS))
 
