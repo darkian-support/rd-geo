@@ -25,6 +25,10 @@ import runtime_world as rw  # noqa: E402
 REQUIRED_TOP = ["schema_version", "export_id", "contract", "settings",
                 "source_bundles", "aoi", "chunks", "totals", "lod"]
 REQUIRED_CHUNK_ASSETS = ["terrain", "roads", "buildings", "lineage", "chunk"]
+# Ticket 009 schema 2.0.0 additional per-chunk assets (LOD + collision).
+V2_CHUNK_ASSETS = ["terrain_lod1", "terrain_lod2", "roads_lod1",
+                   "buildings_lod1", "buildings_lod2", "collision"]
+SUPPORTED_SCHEMAS = ("1.0.0", "2.0.0")
 
 
 def sha256_file(path):
@@ -50,6 +54,11 @@ def verify(root, manifest_rel):
             errors.append(f"manifest missing required field {k}")
     if errors:
         return errors, man
+    schema = man.get("schema_version")
+    if schema not in SUPPORTED_SCHEMAS:
+        errors.append(f"unsupported schema_version {schema!r} (supported: {SUPPORTED_SCHEMAS})")
+        return errors, man
+    is_v2 = schema == "2.0.0"
     contract = man.get("contract") or {}
     if contract.get("contract_version") != rw.CONTRACT_VERSION:
         errors.append(f"contract_version {contract.get('contract_version')} != {rw.CONTRACT_VERSION}")
@@ -60,6 +69,13 @@ def verify(root, manifest_rel):
     settings = man.get("settings") or {}
     if settings.get("building_height_is_synthetic_placeholder") is not True:
         errors.append("settings.building_height_is_synthetic_placeholder must be true")
+    lod_settings = settings.get("lod") or {}
+    if is_v2:
+        for k in ("terrain_strides", "buildings_lod1_simplify_tolerance_m",
+                  "roads_far_classes", "distance_tiers_m",
+                  "visual_radius_chunks", "collision_chunk_radius"):
+            if k not in lod_settings:
+                errors.append(f"v2 settings.lod missing {k}")
     bundles = man.get("source_bundles") or {}
     for key in ("source", "landcover", "buildings"):
         b = bundles.get(key) or {}
@@ -74,6 +90,7 @@ def verify(root, manifest_rel):
     inventory = []
     total_bytes = 0
     heights_by_cid = {}
+    lod_heights_by_cid = {}   # cid -> {lod_name: heights}
     for ch in chunks:
         cid = ch.get("chunk_id")
         if cid in seen_ids:
@@ -96,6 +113,10 @@ def verify(root, manifest_rel):
         for name in REQUIRED_CHUNK_ASSETS:
             if name not in assets:
                 errors.append(f"{cid}: missing asset {name}")
+        if is_v2:
+            for name in V2_CHUNK_ASSETS:
+                if name not in assets:
+                    errors.append(f"{cid}: missing v2 asset {name}")
         for name, asset in assets.items():
             rel = asset.get("path", "")
             if not rel or os.path.isabs(rel) or ".." in rel.split("/"):
@@ -129,6 +150,25 @@ def verify(root, manifest_rel):
                         errors.append(f"{cid}: chunk.json heights contain null/nan/inf")
                     if len(heights) == want and all(len(r) == want for r in heights):
                         heights_by_cid[cid] = heights
+                        if is_v2:
+                            strides = (lod_settings.get("terrain_strides") or {})
+                            lods_side = terr.get("lod_heights") or {}
+                            per_lod = {}
+                            for lod_name in ("lod1", "lod2"):
+                                entry = lods_side.get(lod_name) or {}
+                                stride = strides.get(lod_name)
+                                got = entry.get("heights_m")
+                                if stride is None or got is None:
+                                    errors.append(f"{cid}: chunk.json missing lod_heights.{lod_name}")
+                                    continue
+                                want_sub, _ = rw.subsample_heights(heights, int(stride))
+                                if got != want_sub:
+                                    errors.append(f"{cid}: chunk.json lod_heights.{lod_name} "
+                                                  f"!= subsample(heights, stride={stride})")
+                                else:
+                                    per_lod[lod_name] = got
+                            if per_lod:
+                                lod_heights_by_cid[cid] = per_lod
                 except Exception as e:
                     errors.append(f"{cid}: chunk.json unreadable: {e}")
     # neighbours recomputed from grid
@@ -165,10 +205,88 @@ def verify(root, manifest_rel):
             if a[-1] != heights_by_cid[north][0]:
                 errors.append(f"{cid}: seam mismatch with north neighbour {north} "
                               f"(max edge diff {max(abs(x-y) for x, y in zip(a[-1], heights_by_cid[north][0]))})")
-    # export_id recomputation
+    if is_v2:
+        # Terrain edge continuity at every LOD (east/north neighbours,
+        # using lod_heights subsamples validated above).
+        for ch in chunks:
+            cid = ch.get("chunk_id")
+            if cid not in lod_heights_by_cid:
+                continue
+            nb = ch.get("neighbours") or {}
+            for lod_name in ("lod1", "lod2"):
+                a = lod_heights_by_cid[cid].get(lod_name)
+                if a is None:
+                    continue
+                east = nb.get("e")
+                if east in lod_heights_by_cid and lod_name in lod_heights_by_cid[east]:
+                    eb = lod_heights_by_cid[east][lod_name]
+                    if [row[-1] for row in a] != [row[0] for row in eb]:
+                        errors.append(f"{cid}: {lod_name} seam mismatch with east neighbour {east}")
+                north = nb.get("n")
+                if north in lod_heights_by_cid and lod_name in lod_heights_by_cid[north]:
+                    if a[-1] != lod_heights_by_cid[north][lod_name][0]:
+                        errors.append(f"{cid}: {lod_name} seam mismatch with north neighbour {north}")
+        # Per-chunk LOD metadata vs GLB accessors + collision sanity.
+        for ch in chunks:
+            cid = ch.get("chunk_id")
+            assets = ch.get("assets") or {}
+            lods = ch.get("lods") or {}
+            if not lods:
+                errors.append(f"{cid}: missing per-chunk lods metadata")
+                continue
+            checks = []
+            for cat, names in (("terrain", ("lod0", "lod1", "lod2")),
+                               ("buildings", ("lod0", "lod1", "lod2")),
+                               ("roads", ("lod0", "lod1_far"))):
+                for nm, entry in ((n, (lods.get(cat) or {}).get(n)) for n in names):
+                    if entry is None:
+                        errors.append(f"{cid}: lods.{cat}.{nm} missing")
+                        continue
+                    checks.append((f"lods.{cat}.{nm}", entry))
+            for label, entry in checks:
+                aname = entry.get("asset")
+                asset = assets.get(aname or "")
+                if asset is None:
+                    errors.append(f"{cid}: {label} references unknown asset {aname!r}")
+                    continue
+                p = os.path.join(mdir, asset.get("path", ""))
+                if not os.path.exists(p):
+                    continue  # already reported as missing asset
+                try:
+                    v, t, s = rw.glb_mesh_stats(open(p, "rb").read())
+                except Exception as e:
+                    errors.append(f"{cid}: {label} GLB unreadable: {e}")
+                    continue
+                for k2, got2 in (("vertices", v), ("triangles", t), ("surfaces", s)):
+                    if entry.get(k2) != got2:
+                        errors.append(f"{cid}: {label}.{k2} {entry.get(k2)} != GLB {got2}")
+            b_rendered = {nm: (lods.get("buildings") or {}).get(nm, {}).get("rendered")
+                          for nm in ("lod0", "lod1", "lod2")}
+            if len(set(b_rendered.values())) > 1:
+                errors.append(f"{cid}: building rendered counts differ across LODs {b_rendered}")
+            # collision.json sanity
+            centry = assets.get("collision") or {}
+            cpath = os.path.join(mdir, centry.get("path", ""))
+            if os.path.exists(cpath):
+                try:
+                    col = json.load(open(cpath))
+                    boxes = col.get("boxes") or []
+                    cmeta = (lods.get("collision") or {})
+                    if cmeta.get("boxes") != len(boxes) or (col.get("counts") or {}).get("boxes") != len(boxes):
+                        errors.append(f"{cid}: collision box count mismatch manifest={cmeta.get('boxes')} file={(col.get('counts') or {}).get('boxes')} actual={len(boxes)}")
+                    for bi, b in enumerate(boxes[:5]):
+                        if len(b) != 7 or not (b[0] < b[3] and b[1] < b[4] and b[2] < b[5]):
+                            errors.append(f"{cid}: collision box {bi} malformed {b}")
+                            break
+                        if not (-1800.0 - 1e-6 <= b[2] and b[3] <= 1800.0 + 1e-6 and b[0] >= -1e-6):
+                            errors.append(f"{cid}: collision box {bi} outside chunk-local bounds {b}")
+                            break
+                except Exception as e:
+                    errors.append(f"{cid}: collision.json unreadable: {e}")
+    # export_id recomputation (schema-aware: v1 ids recompute exactly)
     bundles_for_id = {k: (bundles.get(k) or {}).get("bundle_id") for k in ("source", "landcover", "buildings")}
     inventory_sorted = sorted(inventory, key=lambda e: e["chunk_id"])
-    recomputed = rw.compute_export_id(settings, bundles_for_id, inventory_sorted)
+    recomputed = rw.compute_export_id(settings, bundles_for_id, inventory_sorted, schema_version=schema)
     if recomputed != man.get("export_id"):
         errors.append(f"export_id mismatch: manifest {man.get('export_id')} != recomputed {recomputed}")
     totals = man.get("totals") or {}

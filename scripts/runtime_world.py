@@ -27,9 +27,14 @@ import hashlib
 import json
 import math
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "2.0.0"
 CONTRACT_VERSION = "rd-world-contract-v1"
-EXPORT_SCHEMA_VERSION = "1.0.0"
+EXPORT_SCHEMA_VERSION = "2.0.0"
+# Ticket 009 schema 2.0.0 adds deterministic multi-resolution (LOD)
+# assets and precomputed building-collision boxes. Schema 1.0.0
+# exports (Ticket 008) remain verifiable: the verifier recomputes
+# their export_id with schema_version="1.0.0" and applies the v1
+# asset requirements (see scripts/verify_runtime_export.py).
 SOURCE_CRS_NAME = "RD_GreaterHarare_TM_v1"
 SOURCE_CRS_PROJ4 = ("+proj=tmerc +lat_0=-17.85 +lon_0=31.10 +k=1 +x_0=0 +y_0=0 "
                     "+datum=WGS84 +units=m +no_defs +type=crs")
@@ -84,6 +89,29 @@ DEFAULT_SETTINGS = {
     "building_height_is_synthetic_placeholder": True,
     "building_base_drop_m": BUILDING_BASE_DROP_M,
     "streaming": {"chunk_load_radius": 1, "loads_per_frame_budget": 2},
+    # Ticket 009 multi-resolution policy (rendering parameters, NOT
+    # source facts). Terrain LODs subsample the same global 60 m
+    # height grid, so chunk edges remain identical at every stride.
+    "lod": {
+        "terrain_strides": {"lod0": 1, "lod1": 2, "lod2": 5},
+        "terrain_step_m": {"lod0": 60.0, "lod1": 120.0, "lod2": 300.0},
+        "buildings_lod1_simplify_tolerance_m": 1.5,
+        "buildings_lod2": "axis_aligned_bbox_prism",
+        "roads_far_classes": ["motorway", "motorway_link", "trunk",
+                              "trunk_link", "primary", "primary_link",
+                              "secondary", "secondary_link", "_railway"],
+        "roads_far_simplify_tolerance_m": 4.0,
+        "distance_tiers_m": {"lod0_max_m": 1800.0, "lod1_max_m": 3600.0,
+                             "hysteresis_m": 250.0},
+        "visual_radius_chunks": 2,
+        "collision_chunk_radius": 1,
+        "collision_hysteresis_chunks": 1,
+        "collision_cell_m": 3.0,
+        "note": ("Runtime selects a tier from camera distance to the chunk "
+                 "centre with hysteresis; only the selected tier's assets "
+                 "are resident per chunk (a tier switch loads the new tier "
+                 "before freeing the old one, so no hole opens)."),
+    },
 }
 
 
@@ -446,6 +474,24 @@ def subsample_heights(rows, stride):
     return [[rows[r][c] for c in idx] for r in idx], idx
 
 
+def point_in_ring(px, py, ring):
+    """Even-odd point-in-polygon test (ring may be closed or open)."""
+    pts = [(float(x), float(y)) for x, y in ring]
+    if len(pts) >= 2 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-9:
+        pts = pts[:-1]
+    inside = False
+    n = len(pts)
+    j = n - 1
+    for i in range(n):
+        xi, yi = pts[i]; xj, yj = pts[j]
+        if (yi > py) != (yj > py):
+            x_int = xi + (xj - xi) * (py - yi) / ((yj - yi) or 1e-12)
+            if px < x_int:
+                inside = not inside
+        j = i
+    return inside
+
+
 def ring_bbox(ring):
     xs = [p[0] for p in ring]; ys = [p[1] for p in ring]
     return (min(xs), min(ys), max(xs), max(ys))
@@ -484,11 +530,13 @@ def sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def compute_export_id(settings, bundle_ids, chunk_inventory):
+def compute_export_id(settings, bundle_ids, chunk_inventory, schema_version=None):
     """Deterministic export id from settings + pinned bundles + the
-    deterministic chunk/asset inventory (chunk ids and asset hashes)."""
+    deterministic chunk/asset inventory (chunk ids and asset hashes).
+    `schema_version` lets the verifier recompute v1 (Ticket 008)
+    export ids exactly instead of failing them."""
     identity = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
+        "schema_version": schema_version or EXPORT_SCHEMA_VERSION,
         "contract_version": CONTRACT_VERSION,
         "settings": settings,
         "source_bundle_ids": bundle_ids,

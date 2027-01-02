@@ -363,6 +363,15 @@ class LodHelpersTest(unittest.TestCase):
         # heights ramp (values differ here by construction offset; the
         # invariant tested in the verifier against real exports).
 
+    def test_point_in_ring_and_hole(self):
+        ring = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+        self.assertTrue(rw.point_in_ring(5.0, 5.0, ring))
+        self.assertFalse(rw.point_in_ring(15.0, 5.0, ring))
+        hole = [(4.0, 4.0), (6.0, 4.0), (6.0, 6.0), (4.0, 6.0)]
+        # grid-run collision excludes cells inside holes via this test
+        self.assertTrue(rw.point_in_ring(5.0, 5.0, hole))
+        self.assertFalse(rw.point_in_ring(5.0, 5.0, ring) and not rw.point_in_ring(5.0, 5.0, hole))
+
     def test_ring_bbox(self):
         self.assertEqual((0.0, 1.0, 5.0, 4.0),
                          rw.ring_bbox([(1.0, 2.0), (5.0, 4.0), (0.0, 1.0)]))

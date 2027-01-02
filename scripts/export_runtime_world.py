@@ -438,15 +438,84 @@ class ChunkBuilder:
                           "indices": b["indices"], "material": len(mats) - 1})
             total_v += len(b["positions"]); total_t += len(b["indices"]) // 3
         glb = rw.write_glb([{"name": "terrain", "primitives": prims}], mats)
+        lod_heights = {}
+        for lod_name, stride in (("lod1", self.settings.get("lod", {}).get("terrain_strides", {}).get("lod1", 2)),
+                                 ("lod2", self.settings.get("lod", {}).get("terrain_strides", {}).get("lod2", 5))):
+            sub, _idx = rw.subsample_heights(heights_rows, int(stride))
+            lod_heights[lod_name] = {"stride": int(stride),
+                                     "step_m": rw.TERRAIN_STEP_M * int(stride),
+                                     "heights_m": sub}
         meta = {
             "terrain_grid": {"cols_west_to_east": verts_per, "rows_south_to_north": verts_per,
                              "step_m": rw.TERRAIN_STEP_M,
                              "southwest_projected": [minx, miny],
                              "note": "heightmap row 0 = southern edge; Godot HeightMapShape rows run north->south, runtime reverses"},
             "heights_m": heights_rows,
+            "lod_heights": lod_heights,
             "terrain_source_nodata_points_in_global_grid": src_filled_total,
-            "counts": {"vertices": total_v, "triangles": total_t},
+            "counts": {"vertices": total_v, "triangles": total_t, "surfaces": len(prims)},
         }
+        return glb, meta
+
+    def build_terrain_lod(self, stride):
+        """Coarser terrain mesh (Ticket 009): vertices are the subset
+        of the global 60 m grid at every `stride`-th sample, so chunk
+        edges at this stride coincide exactly with the neighbouring
+        chunk's edge samples (no cracks) and normals come from the
+        same global grid as lod0."""
+        bands = {i: {"positions": [], "normals": [], "indices": [], "vmap": {}}
+                 for i in range(5)}
+        minx, miny, _, _ = self.bounds
+        idx = list(range(0, rw.TERRAIN_VERTS_PER_SIDE, stride))
+        if idx[-1] != rw.TERRAIN_VERTS_PER_SIDE - 1:
+            idx.append(rw.TERRAIN_VERTS_PER_SIDE - 1)
+        verts_per = len(idx)
+        rows_sub = []
+        for j in idx:
+            row_h = []
+            for i in idx:
+                x = minx + i * rw.TERRAIN_STEP_M
+                y = miny + j * rw.TERRAIN_STEP_M
+                r, c = self.heights.indices_for(x, y)
+                row_h.append(round(float(self.heights.grid[r, c]), 2))
+            rows_sub.append(row_h)
+        for jj in range(verts_per - 1):
+            for ii in range(verts_per - 1):
+                quad_h = [rows_sub[jj][ii], rows_sub[jj][ii + 1],
+                          rows_sub[jj + 1][ii], rows_sub[jj + 1][ii + 1]]
+                avg = sum(quad_h) / 4.0
+                band = 0 if avg < 1200 else 1 if avg < 1350 else 2 if avg < 1500 else 3 if avg < 1600 else 4
+                b = bands[band]
+                corners = [(ii, jj), (ii + 1, jj), (ii + 1, jj + 1), (ii, jj + 1)]
+                local_idx = []
+                for (i2, j2) in corners:
+                    key = (i2, j2)
+                    if key not in b["vmap"]:
+                        x = minx + idx[i2] * rw.TERRAIN_STEP_M
+                        y = miny + idx[j2] * rw.TERRAIN_STEP_M
+                        r, c = self.heights.indices_for(x, y)
+                        pos = rw.projected_to_chunk_local_godot(x, y, float(self.heights.grid[r, c]), self.cx, self.cy)
+                        b["positions"].append(pos)
+                        b["normals"].append(self.heights.normal_at_grid(r, c))
+                        b["vmap"][key] = len(b["positions"]) - 1
+                    local_idx.append(b["vmap"][key])
+                a, bb, cc, d = local_idx
+                b["indices"].extend([a, bb, cc, a, cc, d])
+        prims = []; mats = []
+        total_v = 0; total_t = 0
+        for bi in range(5):
+            b = bands[bi]
+            if not b["indices"]:
+                continue
+            mats.append(MATERIALS[f"terrain_band{bi}"])
+            prims.append({"positions": b["positions"], "normals": b["normals"],
+                          "indices": b["indices"], "material": len(mats) - 1})
+            total_v += len(b["positions"]); total_t += len(b["indices"]) // 3
+        glb = rw.write_glb([{"name": "terrain", "primitives": prims}], mats)
+        meta = {"counts": {"vertices": total_v, "triangles": total_t,
+                           "surfaces": len(prims),
+                           "step_m": rw.TERRAIN_STEP_M * stride,
+                           "verts_per_side": verts_per, "stride": stride}}
         return glb, meta
 
     # ---------- roads ----------
@@ -474,7 +543,11 @@ class ChunkBuilder:
             a = base + 2 * k; b = a + 1; c = a + 2; d = a + 3
             group["indices"].extend([a, b, c, b, d, c])
 
-    def build_roads(self, global_seen):
+    def build_roads(self, global_seen, far=False):
+        # Ticket 009: far=True builds the distant-road representation:
+        # major classes only (settings.lod.roads_far_classes) with
+        # Douglas-Peucker-simplified centrelines (endpoints kept, so
+        # cross-chunk continuity is preserved). Full call unchanged.
         groups = {}   # class_key -> {positions,normals,indices}
         lineage = []
         counts_by_class = {}
@@ -501,6 +574,8 @@ class ChunkBuilder:
                 cls = str(fval(feat, fi_class, "") or "")
                 name = str(fval(feat, fi_name, "") or "")
                 key = "_railway" if layer_name.endswith("railways") else cls
+                if far and key not in self.settings.get("lod", {}).get("roads_far_classes", []):
+                    continue
                 global_seen[layer_name].add(fid)
                 parts_total = 0
                 for line in line_parts(feat.GetGeometryRef()):
@@ -508,6 +583,12 @@ class ChunkBuilder:
                     for sub in subs:
                         if len(sub) < 2:
                             continue
+                        if far:
+                            sub = rw.simplify_polyline(
+                                sub, float(self.settings.get("lod", {}).get(
+                                    "roads_far_simplify_tolerance_m", 4.0)))
+                            if len(sub) < 2:
+                                continue
                         w = self.settings["rail_width_m"] if key == "_railway" else rw.road_width_for_class(cls, self.settings)
                         grp = groups.setdefault(key, {"positions": [], "normals": [], "indices": []})
                         self._ribbon(sub, w, grp)
@@ -537,7 +618,7 @@ class ChunkBuilder:
         return glb, meta
 
     # ---------- buildings ----------
-    def _add_building(self, geom, origin, groups, stats):
+    def _add_building(self, geom, origin, groups, stats, mode="full", collision_boxes=None):
         height = (self.settings["building_height_synthetic_m"]["osm"] if origin == "osm"
                   else self.settings["building_height_synthetic_m"]["google_open_buildings_v3"])
         drop = self.settings["building_base_drop_m"]
@@ -554,6 +635,63 @@ class ChunkBuilder:
                         max(p[0] for p in hole), max(p[1] for p in hole))
                 hcross = henv[0] < rect[0] or henv[1] < rect[1] or henv[2] > rect[2] or henv[3] > rect[3]
                 hole_rings.append(rw.clip_ring_to_rect(hole, rect) if hcross else hole)
+            if mode == "full" and collision_boxes is not None and len(outer_pts) >= 3:
+                # Precomputed gameplay collision (Ticket 009): the
+                # clipped footprint is rasterised on a fixed metric
+                # grid (settings.lod.collision_cell_m) and merged
+                # horizontal runs of inside cells become boxes. This
+                # preserves footprint concavities and alleys down to
+                # the cell size (a single bbox per footprint was
+                # measured to seal alleys and trap the harness).
+                # Chunk-local Godot coords (x east, y up, z south);
+                # heights from run-corner terrain + synthetic height.
+                cell = float(self.settings.get("lod", {}).get("collision_cell_m", 3.0))
+                bx0, by0, bx1, by1 = rw.ring_bbox(outer_pts)
+                origin_code = 0 if origin == "osm" else 1
+                nx = max(1, int(math.ceil((bx1 - bx0) / cell)))
+                ny = max(1, int(math.ceil((by1 - by0) / cell)))
+                holes_ok = [h for h in hole_rings if len(h) >= 3]
+                for row_j in range(ny):
+                    cy = min(by1, by0 + (row_j + 0.5) * cell)
+                    run_start = None
+                    for col_i in range(nx + 1):
+                        inside = False
+                        if col_i < nx:
+                            cxp = min(bx1, bx0 + (col_i + 0.5) * cell)
+                            inside = rw.point_in_ring(cxp, cy, outer_pts) and not any(
+                                rw.point_in_ring(cxp, cy, h) for h in holes_ok)
+                        if inside and run_start is None:
+                            run_start = col_i
+                        elif not inside and run_start is not None:
+                            rx0 = bx0 + run_start * cell
+                            rx1 = min(bx1, bx0 + col_i * cell)
+                            ry0 = by0 + row_j * cell
+                            ry1 = min(by1, by0 + (row_j + 1) * cell)
+                            corners_h = [self.heights.height_at(rx0, ry0), self.heights.height_at(rx0, ry1),
+                                         self.heights.height_at(rx1, ry0), self.heights.height_at(rx1, ry1)]
+                            collision_boxes.append([
+                                round(rx0 - rect[0], 2), round(min(corners_h) - drop, 2),
+                                round(-(ry1 - rect[1]), 2),
+                                round(rx1 - rect[0], 2), round(max(corners_h) + height, 2),
+                                round(-(ry0 - rect[1]), 2),
+                                origin_code])
+                            run_start = None
+            if mode == "lod1":
+                tol = float(self.settings.get("lod", {}).get(
+                    "buildings_lod1_simplify_tolerance_m", 1.5))
+                outer_pts = rw.simplify_ring(outer_pts, tol)
+                hole_rings = [rw.simplify_ring(h, tol) for h in hole_rings]
+            elif mode == "lod2":
+                # Far representation: axis-aligned bounding-box prism
+                # of the clipped footprint (documented footprint
+                # deviation: the bbox; holes are not represented).
+                if len(outer_pts) < 3:
+                    continue
+                bx0, by0, bx1, by1 = rw.ring_bbox(outer_pts)
+                if bx1 <= bx0 or by1 <= by0:
+                    continue
+                outer_pts = [(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)]
+                hole_rings = []
             pts, tris = rw.triangulate_ring(outer_pts)
             if len(pts) < 3 or not tris:
                 continue
@@ -593,7 +731,7 @@ class ChunkBuilder:
                     bb, tb = hb + 2 * j, hb + 2 * j + 1
                     side["indices"].extend([ba, ta, bb, bb, ta, tb])
 
-    def build_buildings(self, seen_osm, seen_google):
+    def build_buildings(self, seen_osm, seen_google, mode="full", collision_boxes=None):
         groups = {(o, s): {"positions": [], "indices": []}
                   for o in ("osm", "google") for s in ("top", "side")}
         stats = {"polygon_parts": 0, "parts_with_holes_top_filled": 0}
@@ -614,7 +752,7 @@ class ChunkBuilder:
             if policy == "google_preferred" and matched:
                 osm_matched_not_rendered.append([f"osm:{oid}", ";".join(sorted(matched))])
                 continue
-            self._add_building(feat.GetGeometryRef(), "osm", groups, stats)
+            self._add_building(feat.GetGeometryRef(), "osm", groups, stats, mode, collision_boxes)
             rendered.append([f"osm:{oid}", "osm", oid, ";".join(sorted(matched))])
         lyr.SetSpatialFilter(None)
         # Google pass
@@ -629,7 +767,7 @@ class ChunkBuilder:
             if dup and policy == "osm_preferred_source_separated":
                 google_matched_not_rendered.append([gid, f"osm:{dup}"])
                 continue
-            self._add_building(feat.GetGeometryRef(), "google", groups, stats)
+            self._add_building(feat.GetGeometryRef(), "google", groups, stats, mode, collision_boxes)
             rendered.append([gid, "google_open_buildings_v3", gid, (f"osm:{dup}" if dup else "")])
         g_lyr.SetSpatialFilter(None)
         rendered.sort(); google_matched_not_rendered.sort(); osm_matched_not_rendered.sort()
@@ -879,8 +1017,21 @@ def main():
         builder = ChunkBuilder(ds, heights, cx, cy, settings, matched_by_osm)
         os.makedirs(chunk_dir, exist_ok=True)
         terrain_glb, terrain_meta = builder.build_terrain()
+        lod_cfg = settings.get("lod", {})
+        terrain_lod1_glb, terrain_lod1_meta = builder.build_terrain_lod(
+            int(lod_cfg.get("terrain_strides", {}).get("lod1", 2)))
+        terrain_lod2_glb, terrain_lod2_meta = builder.build_terrain_lod(
+            int(lod_cfg.get("terrain_strides", {}).get("lod2", 5)))
         roads_glb, roads_meta = builder.build_roads(seen_roads)
-        buildings_glb, buildings_meta = builder.build_buildings(seen_osm, seen_google)
+        roads_lod1_glb, roads_lod1_meta = builder.build_roads(
+            {"transport_roads": set(), "transport_railways": set()}, far=True)
+        collision_boxes = []
+        buildings_glb, buildings_meta = builder.build_buildings(
+            seen_osm, seen_google, mode="full", collision_boxes=collision_boxes)
+        buildings_lod1_glb, buildings_lod1_meta = builder.build_buildings(
+            set(), set(), mode="lod1")
+        buildings_lod2_glb, buildings_lod2_meta = builder.build_buildings(
+            set(), set(), mode="lod2")
         lineage_obj = {
             "chunk_id": cid,
             "schema": "rd-lineage-v1",
@@ -897,12 +1048,36 @@ def main():
             "counts": {"roads": roads_meta["counts"], "buildings": buildings_meta["counts"]},
         }
         assets = {}
-        for name, data in (("terrain", terrain_glb), ("roads", roads_glb), ("buildings", buildings_glb)):
+        for name, data in (("terrain", terrain_glb), ("roads", roads_glb), ("buildings", buildings_glb),
+                           ("terrain_lod1", terrain_lod1_glb), ("terrain_lod2", terrain_lod2_glb),
+                           ("roads_lod1", roads_lod1_glb),
+                           ("buildings_lod1", buildings_lod1_glb), ("buildings_lod2", buildings_lod2_glb)):
             rel = f"{chunk_dir_rel}/{name}.glb"
             with open(os.path.join(out_root, rel), "wb") as f:
                 f.write(data)
             assets[name] = {"path": rel, "size_bytes": len(data),
                             "sha256": hashlib.sha256(data).hexdigest()}
+        by_origin_boxes = {"osm": 0, "google_open_buildings_v3": 0}
+        for b in collision_boxes:
+            by_origin_boxes["osm" if b[6] == 0 else "google_open_buildings_v3"] += 1
+        collision_obj = {
+            "chunk_id": cid,
+            "schema": "rd-collision-v1",
+            "units": ("chunk-local Godot metres: x east 0..1800 from chunk SW corner, "
+                      "y elevation, z south-positive (north edge -1800); "
+                      "boxes are [x_min,y_base,z_min,x_max,y_top,z_max,origin] "
+                      "with origin 0=osm 1=google_open_buildings_v3; "
+                      "heights use the synthetic placeholder heights in settings"),
+            "bounds_projected_m": [bounds[0], bounds[1], bounds[2], bounds[3]],
+            "boxes": collision_boxes,
+            "counts": {"boxes": len(collision_boxes), "by_origin": by_origin_boxes},
+        }
+        collision_bytes = json.dumps(collision_obj, sort_keys=True, separators=(",", ":")).encode()
+        rel = f"{chunk_dir_rel}/collision.json"
+        with open(os.path.join(out_root, rel), "wb") as f:
+            f.write(collision_bytes)
+        assets["collision"] = {"path": rel, "size_bytes": len(collision_bytes),
+                               "sha256": hashlib.sha256(collision_bytes).hexdigest()}
         lineage_bytes = json.dumps(lineage_obj, sort_keys=True, separators=(",", ":")).encode()
         rel = f"{chunk_dir_rel}/lineage.json"
         with open(os.path.join(out_root, rel), "wb") as f:
@@ -934,6 +1109,38 @@ def main():
                 "roads_source_features": roads_meta["counts"]["source_features_in_chunk"],
                 "roads_by_class": roads_meta["counts_by_class"],
                 "buildings": buildings_meta["counts"],
+            },
+            "lods": {
+                "terrain": {
+                    "lod0": {"asset": "terrain", "step_m": rw.TERRAIN_STEP_M,
+                             **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(terrain_glb)))},
+                    "lod1": {"asset": "terrain_lod1", "step_m": terrain_lod1_meta["counts"]["step_m"],
+                             **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(terrain_lod1_glb)))},
+                    "lod2": {"asset": "terrain_lod2", "step_m": terrain_lod2_meta["counts"]["step_m"],
+                             **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(terrain_lod2_glb)))},
+                },
+                "roads": {
+                    "lod0": {"asset": "roads",
+                             **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(roads_glb))),
+                             "source_features": roads_meta["counts"]["source_features_in_chunk"]},
+                    "lod1_far": {"asset": "roads_lod1",
+                                 **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(roads_lod1_glb))),
+                                 "source_features": roads_lod1_meta["counts"]["source_features_in_chunk"],
+                                 "classes_kept": lod_cfg.get("roads_far_classes", [])},
+                },
+                "buildings": {
+                    "lod0": {"asset": "buildings",
+                             **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(buildings_glb))),
+                             "rendered": buildings_meta["counts"]["rendered_buildings"]},
+                    "lod1": {"asset": "buildings_lod1",
+                             **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(buildings_lod1_glb))),
+                             "rendered": buildings_lod1_meta["counts"]["rendered_buildings"]},
+                    "lod2": {"asset": "buildings_lod2",
+                             **dict(zip(("vertices", "triangles", "surfaces"), rw.glb_mesh_stats(buildings_lod2_glb))),
+                             "rendered": buildings_lod2_meta["counts"]["rendered_buildings"]},
+                },
+                "collision": {"asset": "collision", "boxes": len(collision_boxes),
+                              "by_origin": by_origin_boxes},
             },
         }
         chunk_entries.append(entry)
@@ -1023,17 +1230,34 @@ def main():
             "synthetic_height_note": "height_synthetic_m values in settings are configurable rendering placeholders, not source facts.",
         },
         "lod": {
+            "schema_note": ("Ticket 009 schema 2.0.0. v1 (Ticket 008) exports remain "
+                            "verifiable: verifier recomputes export_id with "
+                            "schema_version 1.0.0 and requires only the v1 assets."),
             "terrain": {"near_step_m": rw.TERRAIN_STEP_M,
                         "source_nominal_resolution_m": 30,
                         "source": "canonical SRTM elevation_srtm_aoi.tif (bilinear sampling onto the global 60 m grid)",
-                        "distant_representation": "none in v1: a 1800 m terrain chunk is 1800 triangles and the streaming radius bounds concurrently loaded chunks; a coarser distant ring can be derived from the same sidecar heights without changing the contract",
-                        "edge_sharing": "adjacent chunks share identical edge heights (global grid) and edge normals (global central differences)"},
+                        "levels": {"lod0": {"asset_suffix": "terrain", "step_m": 60.0, "stride": 1},
+                                   "lod1": {"asset_suffix": "terrain_lod1", "step_m": 120.0, "stride": 2},
+                                   "lod2": {"asset_suffix": "terrain_lod2", "step_m": 300.0, "stride": 5}},
+                        "edge_sharing": "vertices at every stride are a subset of the global 60 m grid samples; adjacent chunks share identical edge heights at every LOD (verified) and edge normals come from the same global grid"},
+            "buildings": {
+                "lod0": "full triangulated footprints (terrain-following vertices), as in v1",
+                "lod1": "same rendered set; outer/hole rings Douglas-Peucker simplified within settings.lod.buildings_lod1_simplify_tolerance_m (dropped vertices lie within tolerance of kept segments)",
+                "lod2": "same rendered set; axis-aligned bounding-box prism per clipped footprint part (documented deviation: bbox; holes not represented at this distance)",
+                "collision": "precomputed per chunk in collision.json (axis-aligned boxes from grid-run rasterisation of each clipped footprint at settings.lod.collision_cell_m, run-corner terrain heights + synthetic heights); runtime activates boxes only within collision_chunk_radius, independently of visual tier; no trimesh collision from render meshes",
+                "synthetic_height_note": "LOD conversions preserve the synthetic placeholder heights in settings; they are never factual attributes"},
+            "roads": {
+                "lod0": "all classes, full centrelines (as v1)",
+                "lod1_far": "major classes only (settings.lod.roads_far_classes incl. railway), centrelines Douglas-Peucker simplified within roads_far_simplify_tolerance_m with endpoints kept; minor classes omitted at distance by explicit policy"},
+            "distance_tiers_m": settings.get("lod", {}).get("distance_tiers_m", {}),
             "streaming": {"chunk_load_radius": settings["streaming"]["chunk_load_radius"],
+                          "visual_radius_chunks": settings.get("lod", {}).get("visual_radius_chunks", 2),
                           "loads_per_frame_budget": settings["streaming"]["loads_per_frame_budget"],
-                          "unload_hysteresis_chunks": 2,
-                          "note": "runtime policy in godot/scripts/main.gd; collision (heightfield) loads ahead of visuals"},
-            "buildings": {"lod": "none in v1 (merged chunk meshes; buildings are the dominant asset cost - see report)",
-                          "collision": "per-chunk trimesh built at load time (configurable in the runtime)"},
+                          "unload_hysteresis_chunks": 1,
+                          "note": "runtime policy in godot/scripts/main.gd: tier from camera distance to chunk centre with hysteresis, nearest/predicted-first load priority; terrain collision loads ahead of visuals within collision radius"},
+            "collision_policy": {"chunk_radius": settings.get("lod", {}).get("collision_chunk_radius", 1),
+                                 "hysteresis_chunks": settings.get("lod", {}).get("collision_hysteresis_chunks", 1),
+                                 "representation": "collision.json axis-aligned boxes (grid-run footprint rasterisation, cell_m in settings.lod), shared unit BoxShape3D scaled per shape in the runtime"},
         },
         "totals": {"chunks": len(chunk_entries), "asset_bytes_total": total_bytes,
                    "unique_source_features_seen": totals},
