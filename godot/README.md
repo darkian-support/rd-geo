@@ -2,20 +2,33 @@
 
 Minimal, real-time test harness around the chunked runtime-world export.
 It is **not** a gameplay prototype: no cars, traffic, pedestrians,
-missions, weapons, inventory or economy. It proves that exported chunks
-stream around a walking player without loading the whole AOI.
+missions, weapons, inventory or economy. Ticket 009 adds a
+mobile-oriented multi-resolution renderer: terrain/buildings/roads
+have deterministic LOD tiers, the runtime picks one tier per chunk by
+camera distance, and building collision is precomputed boxes activated
+only near the player (see `docs/reports/MOBILE_RENDERING_REPORT.md`).
 
 ## Layout
 
 - `project.godot` — Godot **4.7**, GL Compatibility renderer (Android-safe).
 - `scenes/main.tscn` — world root, directional light, first-person player.
-- `scripts/main.gd` — chunk streamer (radius 1, ≤2 new visual loads/frame,
-  threaded `ResourceLoader`), terrain `HeightMapShape3D` collision built
-  from `chunk.json` sidecars before visuals arrive, building trimesh
-  collision, diagnostic HUD (chunk, loaded count, FPS, static memory),
-  debug teleports (keys 1–4), and a `--autotest` mode used by CI/headless
-  runs (raycast height probes, eastward boundary-crossing drive, eastern
-  teleport + unload check).
+- `scripts/main.gd` — chunk streamer with LOD selection (visual radius 2,
+  ≤2 new loads/frame, threaded `ResourceLoader`, nearest/predicted-first
+  priority), terrain `HeightMapShape3D` collision from `chunk.json`
+  sidecars (independent of visual tier), **precomputed box collision**
+  from `collision.json` activated only within 300 m of the player
+  (staged ≤1000 shapes/frame; no trimesh collision), an extended
+  diagnostic HUD (frame avg/p95/max over a 240-frame ring, loaded/
+  loading/queued chunks, LOD tier counts, collision chunks/shapes,
+  static memory, node count, last-frame draw-call estimate, latest/max
+  load/instantiate/LOD-switch/collision durations, failures; draw-call
+  and frame counters are labelled estimates in the HUD), debug teleports
+  (keys 1–4), a `--autotest` mode (raycast terrain + building-box probes,
+  tier/collision-radius assertions, boundary-crossing drives in central
+  and eastern legs, teleport unload checks), and `--benchmark=` routes
+  (`dense|open|longview|traversal`, `--benchmark-out=<path>` writes
+  `rd-benchmark-v1` JSON; frame times are host process intervals —
+  headless = dummy-renderer CPU only, Xvfb/llvmpipe = software GL).
 - `scripts/player.gd` — `CharacterBody3D` on-foot controller:
   WASD/arrows + mouse look (click captures, Esc releases), Shift sprint,
   Space jump; touch: left-half drag = move joystick, right-half drag = look.
@@ -62,21 +75,39 @@ for CLI exports; the debug keystore is generated locally by Godot or
 prepared and imported as above:
 
 ```bash
-godot --headless --path godot --export-debug "Android" godot/build/red-dust-debug.apk
+godot --headless --path godot --export-debug "Android" /absolute/path/to/godot/build/red-dust-debug.apk
 ```
 
 `export_presets.cfg` (committed) defines the debug preset
-(`org.reddust.harare`, arm64-v8a, minSdk from the template); APKs are
+(`org.reddust.harare`, arm64-v8a, minSdk 24); APKs are
 gitignored (`*.apk`, `godot/build/`).
 
-Built and verified in Ticket 008: Godot 4.7.stable templates, Android
-SDK command-line tools with platform/build-tools 35, JDK 17 produced
-`godot/build/red-dust-debug.apk` (66,647,833 bytes, SHA-256
-`566d8c09b92d0d054f05fac6b44e3e5b51da769f87f11b9f43c4ab2d90ca4449`,
+The workflow verifies the built APK (package, ABI, `apksigner verify`,
+SHA-256/size metadata) and uploads it as artifact
+**`red-dust-android-debug-apk`** (90-day retention) — download that
+artifact from the Actions run rather than building locally. The APK
+contains only the prepared test-region subset (**52 of 961 chunks** in
+the Ticket 009 build), not the complete AOI; the HUD shows the
+export_id and subset size on screen.
+
+Ticket 009 build (this runner): Godot 4.7.stable + templates, Android
+SDK build-tools 35, JDK 17 → `godot/build/red-dust-debug.apk`
+(204,121,719 bytes, SHA-256
+`e72db1d7929f9fde04330912614d4c3f2fbb2a8a8b3aead93316c64447a38258`,
 apksigner v2/v3 "Verifies", arm64 only). **No Android device was
-attached to the runner** (`adb devices` empty): the APK has not been
-installed/run on hardware, and phone FPS/memory/touch behaviour are
-**not** claimed — see `docs/reports/RUNTIME_WORLD_BUILD_REPORT.md`.
+attached** (`adb devices` empty): phone performance/touch are
+**PENDING USER TEST** — exact install/verify/route procedure in
+`docs/reports/MOBILE_RENDERING_REPORT.md` §8. Historical Ticket 008
+APK details are in `docs/reports/RUNTIME_WORLD_BUILD_REPORT.md`.
+
+Benchmarks (desktop, from repo root; the subset must include the route
+spawns — see the prepare command in the top-level `README.md`):
+
+```bash
+godot --headless --path godot -- --benchmark=dense --benchmark-out=/tmp/dense.json
+xvfb-run -a godot --path godot --resolution 1280x720 -- --benchmark=longview --benchmark-out=/tmp/longview.json
+# routes: dense (central Harare) | open (Norton) | longview (80 m elevated) | traversal (eastward drive)
+```
 
 ## Notes / limitations
 
@@ -84,8 +115,12 @@ installed/run on hardware, and phone FPS/memory/touch behaviour are
   road centreline (manifest `spawns[]`); keys 1–4 teleport between them.
 - Building heights are synthetic placeholders (settings in the export
   manifest), not measured building heights.
-- Terrain mesh sampling is 60 m (source SRTM nominally 30 m); the world
-  is explorable, not street-accurate.
+- Terrain near sampling is 60 m (source SRTM nominally 30 m; distant
+  tiers 120 m/300 m); the world is explorable, not street-accurate.
+- Building LOD2 uses bounding-box prisms (documented deviation);
+  tier swaps can pop despite hysteresis + load-before-swap (no fade).
+- Building collision boxes exist only within 300 m of the player
+  (375 m deactivation); distant buildings are visual-only by design.
 - The copied subset manifest in `godot/runtime_world/` is the subset
   manifest written by `prepare_godot_world.py`; the authoritative full
   export is `artifacts/runtime_world/`.

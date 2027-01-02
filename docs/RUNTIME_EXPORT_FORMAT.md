@@ -1,9 +1,15 @@
-# Runtime Export Format — chunked Greater Harare world (Ticket 008)
+# Runtime Export Format — chunked Greater Harare world (Tickets 008/009)
 
 Versioned contract shared by the exporter (`scripts/export_runtime_world.py`),
 the verifier (`scripts/verify_runtime_export.py`) and the Godot runtime
 (`godot/scripts/main.gd`). Implementation constants live in
 `scripts/runtime_world.py`; this document is the human-readable definition.
+
+**Schema 2.0.0 (Ticket 009)** adds deterministic multi-resolution assets and
+precomputed building-collision boxes. Schema **1.0.0 (Ticket 008) exports
+remain verifiable**: the verifier recomputes their `export_id` with
+`schema_version="1.0.0"` and applies the v1 asset requirements; the runtime
+treats v1 manifests as lod0-only. Evidence: `docs/reports/MOBILE_RENDERING_REPORT.md`.
 
 ## Coordinate contract (`rd-world-contract-v1`)
 
@@ -43,9 +49,14 @@ chunk-local variants in `scripts/runtime_world.py` are exact inverses
 |---|---|
 | `terrain.glb` | glTF binary. 31×31 vertex grid, 60 m sampling of the canonical 30 m SRTM raster (bilinear), global-grid normals (adjacent chunks share identical edge vertices and edge normals → seam-free). Five elevation-band materials. |
 | `roads.glb` | glTF binary. Class-based ribbons for `transport_roads` + `transport_railways`, clipped per chunk (Liang–Barsky), lifted 0.25 m above the terrain heightfield. Widths/lift are **rendering parameters** in `settings` (e.g. motorway 14 m … path 2 m), not source facts. One primitive per highway/railway class present. |
-| `buildings.glb` | glTF binary. Merged extruded footprints (top + side primitives per source), no per-building nodes. Heights are the **synthetic placeholder** values in `settings.building_height_synthetic_m` (OSM 4.0 m, Google 3.5 m by default) — configurable, labelled provisional, never written back to the GeoPackage. Polygon parts with holes get side walls for the hole; the top face covers holes (counted per chunk as `parts_with_holes_top_filled`, ≈1 % of sampled OSM parts). |
-| `chunk.json` | Runtime sidecar: 31×31 terrain heights (south→north rows, west→east columns, metres, 2 dp), chunk bounds, counts. The Godot runtime loads this first and builds `HeightMapShape3D` collision scaled ×60 in X/Z, so the player cannot fall through a chunk whose visuals are still loading. |
-| `lineage.json` | Queryable provenance (`rd-lineage-v1`): roads `[layer, osm_ref, class, name, parts_in_chunk]`; buildings rendered `[feature_id, origin, source_feature_id, matched_ref]`; plus `google_matched_not_rendered` / `osm_matched_not_rendered` records (see Building policy). |
+| `buildings.glb` | glTF binary. Merged extruded footprints (top + side primitives per source), no per-building nodes. Heights are the **synthetic placeholder** values in `settings.building_height_synthetic_m` (OSM 4.0 m, Google 3.5 m by default) — configurable, labelled provisional, never written back to the GeoPackage. Polygon parts with holes get side walls for the hole; the top face covers holes (counted per chunk as `parts_with_holes_top_filled`, ≈1 % of sampled OSM parts). This is the lod0 (near) building mesh. |
+| `terrain_lod1.glb` / `terrain_lod2.glb` | v2 only. Terrain at 120 m / 300 m sampling: vertices are the subset of the lod0 global-grid samples at stride 2 / 5, so chunk edges coincide at every LOD (verifier-checked against `chunk.json` `lod_heights`). 450 / 72 triangles per chunk (lod0: 1800). |
+| `buildings_lod1.glb` | v2 only. Same rendered set; rings Douglas–Peucker simplified within `settings.lod.buildings_lod1_simplify_tolerance_m` (1.5 m; dropped vertices lie within tolerance of kept segments). |
+| `buildings_lod2.glb` | v2 only. Same rendered set; axis-aligned bounding-box prism per clipped footprint part (documented deviation: the bbox; holes not represented). |
+| `roads_lod1.glb` | v2 only ("far roads"). Major classes only (`settings.lod.roads_far_classes`: motorway/trunk/primary/secondary + links + railway), centrelines Douglas–Peucker simplified within 4 m with endpoints kept (cross-chunk continuity preserved). Minor classes omitted at distance by explicit policy. |
+| `collision.json` | v2 only. Precomputed gameplay collision (`rd-collision-v1`): axis-aligned boxes `[x_min,y_base,z_min,x_max,y_top,z_max,origin]` in chunk-local Godot metres from a greedy maximal-rectangle decomposition of each clipped footprint rasterised at `settings.lod.collision_cell_m` (3 m), heights from rectangle-corner terrain + the synthetic heights (origin 0=osm, 1=google). The runtime instantiates shapes only within `collision_activation_distance_m` (300 m) of the player; distant visual buildings never collide. |
+| `chunk.json` | Runtime sidecar: 31×31 terrain heights (south→north rows, west→east columns, metres, 2 dp), chunk bounds, counts; v2 adds `lod_heights` (stride-2/5 subsamples, verifier-checked). The Godot runtime loads this first and builds `HeightMapShape3D` collision scaled ×60 in X/Z, so the player cannot fall through a chunk whose visuals are still loading. |
+| `lineage.json` | Queryable provenance (`rd-lineage-v1`): roads `[layer, osm_ref, class, name, parts_in_chunk]`; buildings rendered `[feature_id, origin, source_feature_id, matched_ref]`; plus `google_matched_not_rendered` / `osm_matched_not_rendered` records (see Building policy). Identical for every building LOD (provenance is LOD-invariant by construction; verifier checks rendered-count parity). |
 
 All GLBs are written by a stdlib-only deterministic writer
 (`runtime_world.write_glb`): no timestamps, no random ids, fixed field
@@ -77,19 +88,30 @@ the `dup_iou` range and classifies them
 (similar-size / strong-containment-low-IoU / moderate / other) using
 measured overlap, area ratio and centroid distance.
 
-## LOD and streaming budgets
+## LOD and streaming budgets (v2; v1 behaviour in parentheses)
 
-- Terrain near mesh: 60 m sampling (from 30 m SRTM). No separate distant
-  terrain LOD is exported in v1: chunk terrain is only 1800 triangles, and
-  the streaming radius (below) bounds concurrently loaded terrain. If
-  measurements on the 4 GB-class target show otherwise, a 180 m distant
-  ring can be added per chunk without changing the contract (the height
-  grid sidecar already carries the samples to derive it).
-- Runtime streaming (`godot/scripts/main.gd`): Chebyshev radius 1 chunk
-  (3×3) visual loads, heightfield collision radius +1 hysteresis, at most
-  2 new chunk visual loads started per frame, threaded `ResourceLoader`
-  loads, deterministic unload beyond radius+2. Startup loads only the
-  spawn chunk neighbourhood — never the whole AOI.
+- Terrain levels: lod0 60 m / lod1 120 m / lod2 300 m from the same global
+  grid (subset vertices → seam-free edges at every stride, verified).
+  Buildings: lod0 full, lod1 DP ≤1.5 m, lod2 bbox prisms. Roads: full
+  until tier 2, then far-roads (major classes, DP ≤4 m).
+- Runtime LOD selection (`godot/scripts/main.gd`): tier from camera
+  distance to the chunk centre (lod0 ≤1800 m, lod1 ≤3600 m, else lod2;
+  250 m hysteresis), only the selected tier resident per chunk; a tier
+  switch loads the new tier threaded before freeing the old node.
+  Loads are budgeted (≤2 new per frame) and prioritised by tier, then
+  distance from the predicted camera position (position + velocity×2 s).
+- Streaming radii (v2): visuals Chebyshev 2 chunks (5×5), terrain
+  collision Chebyshev 1 + hysteresis, building-collision **data** for
+  Chebyshev 1 chunks but physics shapes only within 300 m (375 m
+  deactivation) of the player, inserted ≤1000/frame nearest-first.
+  (v1: visuals radius 1, trimesh building collision at load.)
+  Startup loads only the spawn neighbourhood — never the whole AOI.
+- Per-chunk manifest `lods` metadata records, per level: asset name,
+  step/tolerance context, exact GLB vertex/triangle/surface counts
+  (verifier recomputes them from GLB accessors), road source-feature
+  counts and kept classes, building rendered counts, and collision
+  box counts by origin. Top-level `lod` records the tier thresholds,
+  tolerances, road class policy and collision policy from `settings.lod`.
 - Optional layers (imagery, land cover) are **not** in the v1 runtime mesh
   set: the 10 m Sentinel-2 imagery covers only ≈77 % of the AOI (50 m
   gap-fill elsewhere) and ESA WorldCover is a 10 m categorical raster;
@@ -116,8 +138,11 @@ manifest or the export id; it enables incremental rebuilds (unchanged
 chunks are reused after hash re-verification; any settings/source change
 invalidates the affected keys).
 
-Verify any export (fail-closed: schema, export_id recomputation, every
-asset size/hash, grid/neighbour recomputation, sidecar dimensions):
+Verify any export (fail-closed: schema (1.0.0 or 2.0.0), export_id
+recomputation with the manifest's own schema, every asset size/hash,
+grid/neighbour recomputation, sidecar dimensions; v2 additionally:
+LOD asset presence, GLB count recomputation, rendered-count parity,
+collision sanity, LOD height subsamples and per-LOD seams):
 
 ```bash
 python3 scripts/verify_runtime_export.py --root . --manifest artifacts/runtime_world/runtime-manifest.json
@@ -127,6 +152,9 @@ python3 scripts/verify_runtime_export.py --root . --manifest artifacts/runtime_w
 
 The Godot project loads `res://runtime_world/` (a bounded subset produced
 by `scripts/prepare_godot_world.py`, Chebyshev radius around a spawn
-chunk). The full-AOI export remains authoritative in
-`artifacts/runtime_world/` and is published as the workflow artifact
-`red-dust-runtime-world`. See `godot/README.md`.
+chunk; the subset manifest's `subset_note` states the chunk count and
+that it is not the complete AOI). The full-AOI export remains
+authoritative in `artifacts/runtime_world/` and is published as the
+workflow artifact `red-dust-runtime-world`. Android debug APKs built
+from the subset are published as `red-dust-android-debug-apk`
+(Ticket 009). See `godot/README.md`.
