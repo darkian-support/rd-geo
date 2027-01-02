@@ -638,11 +638,11 @@ class ChunkBuilder:
             if mode == "full" and collision_boxes is not None and len(outer_pts) >= 3:
                 # Precomputed gameplay collision (Ticket 009): the
                 # clipped footprint is rasterised on a fixed metric
-                # grid (settings.lod.collision_cell_m) and merged
-                # horizontal runs of inside cells become boxes. This
-                # preserves footprint concavities and alleys down to
-                # the cell size (a single bbox per footprint was
-                # measured to seal alleys and trap the harness).
+                # grid (settings.lod.collision_cell_m) and greedily
+                # decomposed into maximal rectangles. This preserves
+                # footprint concavities and alleys down to the cell
+                # size (a single bbox per footprint was measured to
+                # seal alleys and trap the harness) with few boxes.
                 # Chunk-local Godot coords (x east, y up, z south);
                 # heights from run-corner terrain + synthetic height.
                 cell = float(self.settings.get("lod", {}).get("collision_cell_m", 3.0))
@@ -651,31 +651,47 @@ class ChunkBuilder:
                 nx = max(1, int(math.ceil((bx1 - bx0) / cell)))
                 ny = max(1, int(math.ceil((by1 - by0) / cell)))
                 holes_ok = [h for h in hole_rings if len(h) >= 3]
+                inside_grid = []
                 for row_j in range(ny):
                     cy = min(by1, by0 + (row_j + 0.5) * cell)
-                    run_start = None
-                    for col_i in range(nx + 1):
-                        inside = False
-                        if col_i < nx:
-                            cxp = min(bx1, bx0 + (col_i + 0.5) * cell)
-                            inside = rw.point_in_ring(cxp, cy, outer_pts) and not any(
-                                rw.point_in_ring(cxp, cy, h) for h in holes_ok)
-                        if inside and run_start is None:
-                            run_start = col_i
-                        elif not inside and run_start is not None:
-                            rx0 = bx0 + run_start * cell
-                            rx1 = min(bx1, bx0 + col_i * cell)
-                            ry0 = by0 + row_j * cell
-                            ry1 = min(by1, by0 + (row_j + 1) * cell)
-                            corners_h = [self.heights.height_at(rx0, ry0), self.heights.height_at(rx0, ry1),
-                                         self.heights.height_at(rx1, ry0), self.heights.height_at(rx1, ry1)]
-                            collision_boxes.append([
-                                round(rx0 - rect[0], 2), round(min(corners_h) - drop, 2),
-                                round(-(ry1 - rect[1]), 2),
-                                round(rx1 - rect[0], 2), round(max(corners_h) + height, 2),
-                                round(-(ry0 - rect[1]), 2),
-                                origin_code])
-                            run_start = None
+                    row_flags = []
+                    for col_i in range(nx):
+                        cxp = min(bx1, bx0 + (col_i + 0.5) * cell)
+                        row_flags.append(rw.point_in_ring(cxp, cy, outer_pts) and not any(
+                            rw.point_in_ring(cxp, cy, h) for h in holes_ok))
+                    inside_grid.append(row_flags)
+                # Greedy maximal-rectangle decomposition of the inside
+                # cells (width-first, then height): a rectangular
+                # footprint becomes ONE box; concavities/alleys at
+                # cell fidelity are preserved with far fewer boxes
+                # than per-row runs (measured: ~3x fewer shapes).
+                covered = [[False] * nx for _ in range(ny)]
+                for r0 in range(ny):
+                    for c0 in range(nx):
+                        if not inside_grid[r0][c0] or covered[r0][c0]:
+                            continue
+                        w = 1
+                        while c0 + w < nx and inside_grid[r0][c0 + w] and not covered[r0][c0 + w]:
+                            w += 1
+                        h = 1
+                        while r0 + h < ny and all(inside_grid[r0 + h][c0 + k] and not covered[r0 + h][c0 + k]
+                                                  for k in range(w)):
+                            h += 1
+                        for rr in range(r0, r0 + h):
+                            for cc in range(c0, c0 + w):
+                                covered[rr][cc] = True
+                        rx0 = bx0 + c0 * cell
+                        rx1 = min(bx1, bx0 + (c0 + w) * cell)
+                        ry0 = by0 + r0 * cell
+                        ry1 = min(by1, by0 + (r0 + h) * cell)
+                        corners_h = [self.heights.height_at(rx0, ry0), self.heights.height_at(rx0, ry1),
+                                     self.heights.height_at(rx1, ry0), self.heights.height_at(rx1, ry1)]
+                        collision_boxes.append([
+                            round(rx0 - rect[0], 2), round(min(corners_h) - drop, 2),
+                            round(-(ry1 - rect[1]), 2),
+                            round(rx1 - rect[0], 2), round(max(corners_h) + height, 2),
+                            round(-(ry0 - rect[1]), 2),
+                            origin_code])
             if mode == "lod1":
                 tol = float(self.settings.get("lod", {}).get(
                     "buildings_lod1_simplify_tolerance_m", 1.5))

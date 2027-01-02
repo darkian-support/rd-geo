@@ -107,6 +107,8 @@ DEFAULT_SETTINGS = {
         "collision_chunk_radius": 1,
         "collision_hysteresis_chunks": 1,
         "collision_cell_m": 3.0,
+        "collision_activation_distance_m": 300.0,
+        "collision_deactivation_distance_m": 375.0,
         "note": ("Runtime selects a tier from camera distance to the chunk "
                  "centre with hysteresis; only the selected tier's assets "
                  "are resident per chunk (a tier switch loads the new tier "
