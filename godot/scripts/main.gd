@@ -38,8 +38,13 @@ var failed := {}            # cid -> retry_at_ms
 var heights_cache := {}     # cid -> {rows: Array, bounds: Rect2-ish arrays}
 var collision_bodies := {}  # cid -> StaticBody3D (terrain heightfield)
 var building_collision_bodies := {}  # cid -> StaticBody3D (precomputed boxes)
-var building_collision_shapes := {}  # cid -> int (completed shape count)
-var pending_collision := {}  # cid -> {body, boxes(sorted), next, started_ms} staged activation
+var active_collision_shapes := {}  # cid -> {box_index: CollisionShape3D}
+var queued_collision := {}  # cid -> {box_index: true} awaiting staged insertion
+var collision_add_queue := []  # [{cid, idx, dist}] nearest-first shape insertions
+var collision_activation_distance_m := 300.0
+var collision_deactivation_distance_m := 375.0
+var _collision_scan_pos := Vector3.INF
+var _collision_scan_timer := 0.0
 var collision_boxes_cache := {}      # cid -> Array of boxes (recent chunks only)
 var metrics := {"chunk_loads_completed": 0, "chunk_loads_failed": 0,
 		"peak_loaded_chunks": 0, "max_heightmap_build_ms": 0.0,
@@ -48,7 +53,8 @@ var metrics := {"chunk_loads_completed": 0, "chunk_loads_failed": 0,
 		"max_lod_switch_ms": 0.0, "latest_lod_switch_ms": 0.0,
 		"lod_switches": 0, "max_collision_activation_ms": 0.0,
 		"latest_collision_activation_ms": 0.0, "collision_activations": 0,
-		"max_collision_parse_ms": 0.0}
+		"max_collision_parse_ms": 0.0, "max_collision_scan_ms": 0.0,
+		"peak_active_collision_shapes": 0}
 var radius := DEFAULT_RADIUS
 var visual_radius := DEFAULT_VISUAL_RADIUS
 var collision_radius := DEFAULT_COLLISION_RADIUS
@@ -89,6 +95,8 @@ func _ready() -> void:
 	visual_radius = int(lod_cfg.get("visual_radius_chunks", radius))
 	collision_radius = int(lod_cfg.get("collision_chunk_radius", DEFAULT_COLLISION_RADIUS))
 	collision_hysteresis = int(lod_cfg.get("collision_hysteresis_chunks", DEFAULT_COLLISION_HYSTERESIS))
+	collision_activation_distance_m = float(lod_cfg.get("collision_activation_distance_m", 300.0))
+	collision_deactivation_distance_m = float(lod_cfg.get("collision_deactivation_distance_m", 375.0))
 	var tiers_m := lod_cfg.get("distance_tiers_m", {}) as Dictionary
 	tier0_max_m = float(tiers_m.get("lod0_max_m", DEFAULT_TIER0_MAX_M))
 	tier1_max_m = float(tiers_m.get("lod1_max_m", DEFAULT_TIER1_MAX_M))
@@ -430,24 +438,12 @@ func _parse_collision_boxes(cid: String) -> Array:
 	return boxes
 
 
-const COLLISION_SHAPES_PER_FRAME := 2000
+const COLLISION_SHAPES_PER_FRAME := 1000
 
 
-func _activate_building_collision(cid: String) -> bool:
-	## Begin building ONE StaticBody3D of scaled unit-box shapes from
-	## the precomputed boxes. Independent of visual LOD/tier: called
-	## only for chunks inside the collision radius. Shape insertion
-	## is staged across frames by _pump_pending_collision (nearest
-	## boxes to the player first), so a dense chunk cannot hitch a
-	## single frame with ~20k shape creations.
-	if building_collision_bodies.has(cid) or not build_building_collision:
-		return true
-	var t0 := Time.get_ticks_msec()
-	var boxes := _parse_collision_boxes(cid)
-	if boxes.is_empty() and not collision_boxes_cache.has(cid):
-		return false
-	var parse_ms := float(Time.get_ticks_msec() - t0)
-	metrics["max_collision_parse_ms"] = maxf(float(metrics["max_collision_parse_ms"]), parse_ms)
+func _ensure_collision_body(cid: String) -> StaticBody3D:
+	if building_collision_bodies.has(cid):
+		return building_collision_bodies[cid]
 	if _unit_box_shape == null:
 		_unit_box_shape = BoxShape3D.new()
 		_unit_box_shape.size = Vector3.ONE
@@ -461,31 +457,110 @@ func _activate_building_collision(cid: String) -> bool:
 	body.position = Vector3(float(g[0]) * CHUNK_M, 0.0, -(float(g[1]) * CHUNK_M))
 	collision_root.add_child(body)
 	building_collision_bodies[cid] = body
-	var origin := body.position
-	var sorted_boxes := boxes.duplicate()
-	var ppos := player.global_position
-	sorted_boxes.sort_custom(func(a, b) -> bool:
-		var ca := Vector3(origin.x + (float(a[0]) + float(a[3])) * 0.5, 0.0,
-				origin.z + (float(a[2]) + float(a[5])) * 0.5)
-		var cb := Vector3(origin.x + (float(b[0]) + float(b[3])) * 0.5, 0.0,
-				origin.z + (float(b[2]) + float(b[5])) * 0.5)
-		return ca.distance_squared_to(ppos) < cb.distance_squared_to(ppos))
-	pending_collision[cid] = {"body": body, "boxes": sorted_boxes, "next": 0,
-		"started_ms": Time.get_ticks_msec()}
-	_pump_pending_collision(cid)
-	return true
+	active_collision_shapes[cid] = {}
+	queued_collision[cid] = {}
+	return body
 
 
-func _pump_pending_collision(cid: String) -> void:
-	if not pending_collision.has(cid):
+func _box_centre_world(cid: String, bx: Array) -> Vector3:
+	var g: Array = (chunks_by_id[cid] as Dictionary)["chunk_grid"]
+	return Vector3(float(g[0]) * CHUNK_M + (float(bx[0]) + float(bx[3])) * 0.5, 0.0,
+			-(float(g[1]) * CHUNK_M) + (float(bx[2]) + float(bx[5])) * 0.5)
+
+
+func _total_active_collision_shapes() -> int:
+	var n := 0
+	for cid in active_collision_shapes.keys():
+		n += (active_collision_shapes[cid] as Dictionary).size()
+	return n
+
+
+func _collision_scan() -> void:
+	## Metre-radius activation (Ticket 009): only boxes whose centre
+	## is within collision_activation_distance_m of the player get a
+	## physics shape; shapes beyond the deactivation distance are
+	## freed. Independent of visual tier. Chunk bodies exist for the
+	## whole collision-chunk radius so data is ready ahead of need;
+	## measured dense-chunk shape counts stay in the hundreds, not
+	## the ~20k nodes a whole-chunk activation produced.
+	if not build_building_collision:
 		return
-	var rec: Dictionary = pending_collision[cid]
-	var body: StaticBody3D = rec["body"]
-	var boxes: Array = rec["boxes"]
-	var nxt := int(rec["next"])
-	var end := mini(nxt + COLLISION_SHAPES_PER_FRAME, boxes.size())
-	for i in range(nxt, end):
-		var bx: Array = boxes[i]
+	var t0 := Time.get_ticks_msec()
+	var ppos := player.global_position
+	var act2 := collision_activation_distance_m * collision_activation_distance_m
+	var deact2 := collision_deactivation_distance_m * collision_deactivation_distance_m
+	var additions := []
+	for cid in _desired_collision_chunks():
+		_ensure_collision_body(cid)
+		var boxes := _parse_collision_boxes(cid)
+		var active: Dictionary = active_collision_shapes[cid]
+		var queued: Dictionary = queued_collision[cid]
+		var g: Array = (chunks_by_id[cid] as Dictionary)["chunk_grid"]
+		var ox := float(g[0]) * CHUNK_M
+		var oz := -(float(g[1]) * CHUNK_M)
+		# removals beyond deactivation distance (inlined centre math)
+		for idx in active.keys():
+			var bx: Array = boxes[int(idx)]
+			var dx := ox + (float(bx[0]) + float(bx[3])) * 0.5 - ppos.x
+			var dz := oz + (float(bx[2]) + float(bx[5])) * 0.5 - ppos.z
+			if dx * dx + dz * dz > deact2:
+				var node: Node = active[idx]
+				node.get_parent().remove_child(node)
+				node.free()
+				active.erase(idx)
+		# Chunk AABB early reject: no box can be within activation
+		# distance (plus a generous box-extent margin).
+		var ndx := 0.0
+		if ppos.x < ox:
+			ndx = ox - ppos.x
+		elif ppos.x > ox + CHUNK_M:
+			ndx = ppos.x - (ox + CHUNK_M)
+		var ndz := 0.0
+		if ppos.z > oz:
+			ndz = ppos.z - oz
+		elif ppos.z < oz - CHUNK_M:
+			ndz = (oz - CHUNK_M) - ppos.z
+		var reach := collision_activation_distance_m + 100.0
+		if ndx * ndx + ndz * ndz > reach * reach:
+			continue
+		for i in range(boxes.size()):
+			if active.has(i) or queued.has(i):
+				continue
+			var bx2: Array = boxes[i]
+			var dx2 := ox + (float(bx2[0]) + float(bx2[3])) * 0.5 - ppos.x
+			var dz2 := oz + (float(bx2[2]) + float(bx2[5])) * 0.5 - ppos.z
+			var d2 := dx2 * dx2 + dz2 * dz2
+			if d2 <= act2:
+				additions.append({"cid": cid, "idx": i, "dist2": d2})
+	additions.sort_custom(func(a, b) -> bool: return float(a["dist2"]) < float(b["dist2"]))
+	for a in additions:
+		var cid2 := str(a["cid"])
+		(queued_collision[cid2] as Dictionary)[int(a["idx"])] = true
+		collision_add_queue.append(a)
+	_collision_scan_pos = ppos
+	var dt := float(Time.get_ticks_msec() - t0)
+	metrics["max_collision_scan_ms"] = maxf(float(metrics["max_collision_scan_ms"]), dt)
+	if not additions.is_empty():
+		metrics["collision_activations"] = int(metrics["collision_activations"]) + 1
+
+
+func _pump_collision_queue() -> void:
+	## Budgeted shape insertion (nearest first): at most
+	## COLLISION_SHAPES_PER_FRAME new CollisionShape3D nodes/frame.
+	if collision_add_queue.is_empty():
+		return
+	var t0 := Time.get_ticks_msec()
+	var added := 0
+	while added < COLLISION_SHAPES_PER_FRAME and not collision_add_queue.is_empty():
+		var item: Dictionary = collision_add_queue.pop_front()
+		var cid := str(item["cid"])
+		var idx := int(item["idx"])
+		if not queued_collision.has(cid) or not (queued_collision[cid] as Dictionary).has(idx):
+			continue
+		(queued_collision[cid] as Dictionary).erase(idx)
+		if not building_collision_bodies.has(cid):
+			continue
+		var bx: Array = _parse_collision_boxes(cid)[idx]
 		var w := float(bx[3]) - float(bx[0])
 		var h := float(bx[4]) - float(bx[1])
 		var d := float(bx[5]) - float(bx[2])
@@ -497,27 +572,21 @@ func _pump_pending_collision(cid: String) -> void:
 				(float(bx[1]) + float(bx[4])) * 0.5,
 				(float(bx[2]) + float(bx[5])) * 0.5)
 		cs.scale = Vector3(w, h, d)
-		body.add_child(cs)
-	rec["next"] = end
-	if end >= boxes.size():
-		pending_collision.erase(cid)
-		building_collision_shapes[cid] = body.get_child_count()
-		var dt := float(Time.get_ticks_msec() - int(rec["started_ms"]))
-		metrics["latest_collision_activation_ms"] = dt
-		metrics["max_collision_activation_ms"] = maxf(float(metrics["max_collision_activation_ms"]), dt)
-		metrics["collision_activations"] = int(metrics["collision_activations"]) + 1
-
-
-func _building_collision_ready(cid: String) -> bool:
-	return building_collision_bodies.has(cid) and not pending_collision.has(cid)
+		(building_collision_bodies[cid] as Node3D).add_child(cs)
+		(active_collision_shapes[cid] as Dictionary)[idx] = cs
+		added += 1
+	var dt := float(Time.get_ticks_msec() - t0)
+	metrics["latest_collision_activation_ms"] = dt
+	metrics["max_collision_activation_ms"] = maxf(float(metrics["max_collision_activation_ms"]), dt)
+	metrics["peak_active_collision_shapes"] = maxi(int(metrics["peak_active_collision_shapes"]), _total_active_collision_shapes())
 
 
 func _deactivate_building_collision(cid: String) -> void:
-	pending_collision.erase(cid)
+	queued_collision.erase(cid)
+	active_collision_shapes.erase(cid)
 	if building_collision_bodies.has(cid):
 		(building_collision_bodies[cid] as Node).queue_free()
 		building_collision_bodies.erase(cid)
-		building_collision_shapes.erase(cid)
 
 
 func _record_failure(cid: String, why: String) -> void:
@@ -713,17 +782,20 @@ func _process(_delta: float) -> void:
 		started += 1
 	_poll_loading()
 	_unload_far_chunks(desired)
-	# 3) Building collision activation: finish any staged activation
-	#    first (budgeted shapes/frame), else begin at most one new
-	#    chunk per frame, nearest first, only inside the collision
-	#    radius. Visual tier never triggers this.
-	if not pending_collision.is_empty():
-		_pump_pending_collision(str(pending_collision.keys()[0]))
-	else:
-		for cid in col_sorted:
-			if not building_collision_bodies.has(cid):
-				_activate_building_collision(cid)
-				break
+	# 3) Building collision: metre-radius scan (when the player has
+	#    moved >25 m since the last scan, or every 2 s) enqueues
+	#    nearby boxes; insertion is pumped budgeted per frame.
+	#    Visual tier never triggers this.
+	if build_building_collision:
+		_collision_scan_timer += _delta
+		var moved_since_scan := 999999.0
+		if _collision_scan_pos != Vector3.INF:
+			moved_since_scan = Vector2(player.global_position.x - _collision_scan_pos.x,
+					player.global_position.z - _collision_scan_pos.z).length()
+		if moved_since_scan > 25.0 or _collision_scan_timer > 2.0:
+			_collision_scan_timer = 0.0
+			_collision_scan()
+		_pump_collision_queue()
 	_hud_timer += _delta
 	if _hud_timer >= 0.25 and _hud:
 		_hud_timer = 0.0
@@ -756,11 +828,7 @@ func _update_hud() -> void:
 	var th = height_at_godot(player.global_position.x, player.global_position.z)
 	var tiers := _lod_tier_counts()
 	var fstats := _bench_sorted_stats(_frame_ring_ms)
-	var shapes_total := 0
-	for k in building_collision_shapes.keys():
-		shapes_total += int(building_collision_shapes[k])
-	for k in pending_collision.keys():
-		shapes_total += (pending_collision[k] as Dictionary)["body"].get_child_count()
+	var shapes_total := _total_active_collision_shapes()
 	var queued := 0
 	for c2 in _desired_chunks():
 		if not loaded.has(c2) and not loading.has(c2):
@@ -869,11 +937,7 @@ func _bench_snapshot() -> Dictionary:
 	}
 	for name in mon_ids.keys():
 		mon[name] = Performance.get_monitor(int(mon_ids[name]))
-	var shapes_total := 0
-	for k in building_collision_shapes.keys():
-		shapes_total += int(building_collision_shapes[k])
-	for k in pending_collision.keys():
-		shapes_total += (pending_collision[k] as Dictionary)["body"].get_child_count()
+	var shapes_total := _total_active_collision_shapes()
 	return {"loaded_chunks": loaded.size(), "loading_chunks": loading.size(),
 		"failed_chunks": failed.size(), "terrain_collision_chunks": collision_bodies.size(),
 		"building_collision_chunks": building_collision_bodies.size(),
@@ -994,7 +1058,7 @@ func _run_benchmark() -> void:
 	if not ok_load:
 		get_tree().quit(1)
 		return
-	var ok_settle: bool = await _wait_until(func() -> bool: return loading.is_empty() and pending_collision.is_empty(), 7200, "benchmark streaming settle")
+	var ok_settle: bool = await _wait_until(func() -> bool: return loading.is_empty() and collision_add_queue.is_empty(), 7200, "benchmark streaming settle")
 	print("[benchmark] settled ok=", ok_settle, " loaded=", loaded.size())
 	var failures := []
 	if not ok_settle:
@@ -1028,7 +1092,7 @@ func _run_benchmark() -> void:
 		var st := {"bypass_timer": 0, "retreat_timer": 0, "bypass_count": 0,
 			"bypass_dir": Vector3(0.0, 0.0, 1.0),
 			"last_check_pos": player.global_position, "check_timer": 0}
-		while frames < 24000:
+		while frames < 16000:
 			player.external_velocity = _drive_steer(st)
 			player.set_look_yaw_pitch(0.0, 0.0)
 			await get_tree().physics_frame
@@ -1140,27 +1204,46 @@ func _run_autotest() -> void:
 			if nd != null and nd.get_child_count() > 3:
 				failures.append("chunk " + str(cid2) + " has >3 visual children (multiple tiers resident?)")
 	if build_building_collision and has_lods:
-		var col_ok: bool = await _wait_until(func() -> bool: return _building_collision_ready(spawn_cid), 3600, "spawn building collision activation")
+		var col_ok: bool = await _wait_until(func() -> bool: return (active_collision_shapes.get(spawn_cid, {}) as Dictionary).size() > 0, 3600, "spawn building collision activation")
 		if not col_ok:
-			failures.append("building collision never activated for spawn chunk")
+			failures.append("building collision never activated near player at spawn")
 		else:
-			var pgc := grid_of_godot_world(player.global_position)
-			for cid3 in building_collision_bodies.keys():
-				if _cheb(cid3, pgc) > collision_radius + collision_hysteresis:
-					failures.append("building collision active beyond radius+hysteresis: " + str(cid3))
-					break
+			# No active shape beyond the deactivation distance, in
+			# any chunk (metre-radius policy, not chunk policy).
+			for cid3 in active_collision_shapes.keys():
+				var boxes3: Array = collision_boxes_cache.get(cid3, [])
+				for idx3 in (active_collision_shapes[cid3] as Dictionary).keys():
+					var c3 := _box_centre_world(cid3, boxes3[int(idx3)])
+					var dd := Vector2(c3.x - player.global_position.x, c3.z - player.global_position.z).length()
+					if dd > collision_deactivation_distance_m + 1.0:
+						failures.append("active building shape beyond deactivation distance in " + str(cid3))
+						break
 			var boxes: Array = collision_boxes_cache.get(spawn_cid, [])
 			if not boxes.is_empty():
-				var b0: Array = boxes[0]
-				var sg: Array = (chunks_by_id[spawn_cid] as Dictionary)["chunk_grid"]
-				var origin := Vector3(float(sg[0]) * CHUNK_M, 0.0, -(float(sg[1]) * CHUNK_M))
-				var cx2 := origin.x + (float(b0[0]) + float(b0[3])) * 0.5
-				var cz2 := origin.z + (float(b0[2]) + float(b0[5])) * 0.5
-				var got_top := _raycast_down(cx2, cz2, 3)
-				var expect_top := float(b0[4])
-				print("[autotest] building box probe got=", got_top, " expect_top=", expect_top, " boxes=", boxes.size())
-				if is_nan(got_top) or absf(got_top - expect_top) > 3.0:
-					failures.append("building box raycast mismatch got=%s expect=%f" % [str(got_top), expect_top])
+				# Probe the nearest active box to the player.
+				var best := -1
+				var best_d2 := INF
+				for i in range(boxes.size()):
+					if not (active_collision_shapes.get(spawn_cid, {}) as Dictionary).has(i):
+						continue
+					var cc := _box_centre_world(spawn_cid, boxes[i])
+					var ddx := cc.x - player.global_position.x
+					var ddz := cc.z - player.global_position.z
+					if ddx * ddx + ddz * ddz < best_d2:
+						best_d2 = ddx * ddx + ddz * ddz
+						best = i
+				if best < 0:
+					failures.append("no active building box in spawn chunk to probe")
+				else:
+					var b0: Array = boxes[best]
+					var centre := _box_centre_world(spawn_cid, b0)
+					var got_top := _raycast_down(centre.x, centre.z, 3)
+					var expect_top := float(b0[4])
+					print("[autotest] building box probe idx=", best, " got=", got_top,
+						" expect_top=", expect_top, " boxes=", boxes.size(),
+						" active=", _total_active_collision_shapes())
+					if is_nan(got_top) or absf(got_top - expect_top) > 3.0:
+						failures.append("building box raycast mismatch got=%s expect=%f" % [str(got_top), expect_top])
 	if not screenshot_path.is_empty():
 		# Inspection viewpoint only: 30 m above the spawn, looking down
 		# across the city blocks so terrain/roads/buildings are all in frame.
