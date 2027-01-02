@@ -527,6 +527,67 @@ jobs:
           retention-days: 90
           compression-level: 0
 
+      - name: Verify Android debug APK for publication (Ticket 009)
+        if: steps.agent.outcome == 'success'
+        id: android_apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="godot/build/red-dust-debug.apk"
+          test -s "$APK"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print -quit)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print -quit)
+          test -n "$AAPT" && test -x "$AAPT"
+          test -n "$APKSIGNER" && test -x "$APKSIGNER"
+          BADGING=$("$AAPT" dump badging "$APK")
+          grep -F "package: name='org.reddust.harare'" <<<"$BADGING" >/dev/null
+          grep -F "arm64-v8a" <<<"$BADGING" >/dev/null
+          "$APKSIGNER" verify --verbose "$APK"
+          mkdir -p artifacts/android
+          SIZE=$(stat -c '%s' "$APK")
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          GODOT_VERSION=$(godot --headless --version 2>/dev/null | head -n1 || true)
+          test -n "$GODOT_VERSION"
+          export APK_SIZE="$SIZE" APK_SHA="$SHA" GODOT_VERSION="$GODOT_VERSION"
+          python3 - <<PY
+          import json, os
+          metadata = {
+            "workflow_run_id": "${{ github.run_id }}",
+            "commit_sha": "${{ github.sha }}",
+            "package_name": "org.reddust.harare",
+            "abi": ["arm64-v8a"],
+            "size_bytes": int(os.environ["APK_SIZE"]),
+            "sha256": os.environ["APK_SHA"],
+            "godot_version": os.environ["GODOT_VERSION"],
+            "signature_verification": "apksigner verify --verbose passed",
+            "apk_path": "red-dust-debug.apk",
+          }
+          with open("artifacts/android/build-metadata.json", "w") as f:
+              json.dump(metadata, f, indent=2, sort_keys=True)
+              f.write("\\n")
+          PY
+          cp "$APK" artifacts/android/red-dust-debug.apk
+          {
+            echo "## Android debug APK"
+            echo "- artifact_name: red-dust-android-debug-apk"
+            echo "- package: org.reddust.harare"
+            echo "- ABI: arm64-v8a"
+            echo "- size_bytes: $SIZE"
+            echo "- sha256: $SHA"
+            echo "- signature: verified"
+            echo "- physical_device_validation: not performed by this workflow unless a device is explicitly attached"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android debug APK (Ticket 009)
+        if: steps.agent.outcome == 'success' && steps.android_apk.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: red-dust-android-debug-apk
+          path: artifacts/android/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
       - name: Summarise map audit artifact (Ticket 005)
         if: steps.agent.outcome == 'success'
         shell: bash
