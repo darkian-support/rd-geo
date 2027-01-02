@@ -535,8 +535,9 @@ jobs:
           set -euo pipefail
           APK="godot/build/red-dust-debug.apk"
           test -s "$APK"
-          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print -quit)
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print -quit)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT=$(find "$SDK_ROOT/build-tools" -type f -name aapt -print -quit)
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -type f -name apksigner -print -quit)
           test -n "$AAPT" && test -x "$AAPT"
           test -n "$APKSIGNER" && test -x "$APKSIGNER"
           BADGING=$("$AAPT" dump badging "$APK")
