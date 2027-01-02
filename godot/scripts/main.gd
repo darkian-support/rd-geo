@@ -36,6 +36,11 @@ var metrics := {"chunk_loads_completed": 0, "chunk_loads_failed": 0,
 var radius := DEFAULT_RADIUS
 var build_building_collision := true
 var autotest := false
+var benchmark_name := ""
+var benchmark_out := ""
+var benchmark_sampling := false
+var benchmark_frames_ms: Array = []
+var benchmark_started_ms := 0
 var screenshot_path := ""
 var screenshot_only := false
 var spawn_name := "central_harare"
@@ -68,6 +73,8 @@ func _ready() -> void:
 		return
 	if autotest:
 		_run_autotest()
+	elif not benchmark_name.is_empty():
+		_run_benchmark()
 
 
 func _parse_user_args() -> void:
@@ -86,6 +93,10 @@ func _parse_user_args() -> void:
 			screenshot_only = true
 		elif arg.begins_with("--export-root="):
 			export_root_res = arg.trim_prefix("--export-root=")
+		elif arg.begins_with("--benchmark="):
+			benchmark_name = arg.trim_prefix("--benchmark=")
+		elif arg.begins_with("--benchmark-out="):
+			benchmark_out = arg.trim_prefix("--benchmark-out=")
 
 
 func _load_manifest() -> bool:
@@ -402,6 +413,12 @@ func _unload_chunk(cid: String) -> void:
 func _process(_delta: float) -> void:
 	if manifest.is_empty():
 		return
+	if benchmark_sampling:
+		# Process-frame wall interval (ms). Honest scope: this measures
+		# main-loop frame pacing on the host that ran it. Headless runs
+		# use the dummy renderer (CPU/logic only); windowed runs under
+		# llvmpipe measure software GL, never a physical GPU/phone.
+		benchmark_frames_ms.append(_delta * 1000.0)
 	# Debug teleports (1-4) for representative spawns.
 	if not autotest and _initial_spawn_done:
 		pass  # handled in _unhandled_input via set_deferred-safe call below
@@ -483,6 +500,211 @@ func _raycast_down(x: float, z: float) -> float:
 	if hit.is_empty():
 		return NAN
 	return (hit["position"] as Vector3).y
+
+
+func _bench_sorted_stats(values: Array) -> Dictionary:
+	if values.is_empty():
+		return {"count": 0, "avg_ms": 0.0, "p50_ms": 0.0, "p95_ms": 0.0, "max_ms": 0.0}
+	var s := values.duplicate() as Array
+	s.sort()
+	var total := 0.0
+	for v in s:
+		total += float(v)
+	var n := s.size()
+	return {"count": n, "avg_ms": total / float(n),
+		"p50_ms": float(s[n / 2]),
+		"p95_ms": float(s[mini(n - 1, int(0.95 * float(n)))]),
+		"max_ms": float(s[n - 1])}
+
+
+func _bench_count_meshes(node: Node, acc: Dictionary) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			acc["mesh_instances"] = int(acc["mesh_instances"]) + 1
+			var sc := mi.mesh.get_surface_count()
+			acc["surfaces"] = int(acc["surfaces"]) + sc
+			for si in range(sc):
+				var arrs: Array = mi.mesh.surface_get_arrays(si)
+				if arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] != null:
+					acc["triangles"] = int(acc["triangles"]) + (arrs[Mesh.ARRAY_INDEX] as Array).size() / 3
+				elif arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] != null:
+					acc["triangles"] = int(acc["triangles"]) + (arrs[Mesh.ARRAY_VERTEX] as Array).size() / 3
+	for child in node.get_children():
+		_bench_count_meshes(child, acc)
+
+
+func _bench_snapshot() -> Dictionary:
+	var meshes := {"mesh_instances": 0, "surfaces": 0, "triangles": 0}
+	_bench_count_meshes(chunk_root, meshes)
+	var mon := {}
+	var mon_ids := {
+		"MEMORY_STATIC": Performance.MEMORY_STATIC,
+		"OBJECT_COUNT": Performance.OBJECT_COUNT,
+		"OBJECT_NODE_COUNT": Performance.OBJECT_NODE_COUNT,
+		"OBJECT_RESOURCE_COUNT": Performance.OBJECT_RESOURCE_COUNT,
+		"RENDER_TOTAL_DRAW_CALLS_IN_FRAME": Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME,
+		"RENDER_TOTAL_OBJECTS_IN_FRAME": Performance.RENDER_TOTAL_OBJECTS_IN_FRAME,
+		"RENDER_TOTAL_PRIMITIVES_IN_FRAME": Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME,
+	}
+	for name in mon_ids.keys():
+		mon[name] = Performance.get_monitor(int(mon_ids[name]))
+	return {"loaded_chunks": loaded.size(), "loading_chunks": loading.size(),
+		"failed_chunks": failed.size(), "terrain_collision_chunks": collision_bodies.size(),
+		"node_count": get_tree().get_node_count(), "meshes": meshes,
+		"performance_monitors": mon, "metrics": metrics.duplicate(true)}
+
+
+func _write_benchmark_json(result: Dictionary) -> String:
+	var path := benchmark_out
+	if path.is_empty():
+		path = "user://benchmark_" + benchmark_name + ".json"
+	elif not path.begins_with("/") and not path.begins_with("user://"):
+		path = "user://" + path.get_file()
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		push_error("[benchmark] cannot open output " + path)
+		return path
+	f.store_string(JSON.stringify(result, "\t") + "\n")
+	f.close()
+	return path
+
+
+func _run_benchmark() -> void:
+	# Reproducible routes (Ticket 009). Renderer behaviour is identical
+	# to normal play; this function only teleports the player, samples
+	# process-frame intervals while `benchmark_sampling` is on, and
+	# writes a machine-readable JSON summary. Routes:
+	#   dense      central Harare spawn, stationary street-level view
+	#   open       Norton western-corridor spawn, stationary view
+	#              (less dense / open terrain representative)
+	#   longview   central Harare, camera hovered 80 m up looking down
+	#              across the urban area (physics frozen while sampling)
+	#   traversal  central Harare, external eastward drive across chunk
+	#              boundaries (same bypass steering as the autotest)
+	benchmark_started_ms = Time.get_ticks_msec()
+	print("[benchmark] START name=", benchmark_name, " export=",
+		manifest.get("export_id", "?"), " display=", DisplayServer.get_name())
+	var route_spawn := "central_harare"
+	var route_desc := "dense central Harare stationary"
+	if benchmark_name == "open":
+		route_spawn = "norton_western_corridor"
+		route_desc = "open/less-dense Norton corridor stationary"
+	elif benchmark_name == "longview":
+		route_desc = "elevated 80 m long-distance view over central Harare"
+	elif benchmark_name == "traversal":
+		route_desc = "continuous eastward traversal across chunk boundaries"
+	elif benchmark_name != "dense":
+		push_error("[benchmark] unknown route: " + benchmark_name)
+		get_tree().quit(2)
+		return
+	if route_spawn != spawn_name:
+		if not _teleport_to_spawn(route_spawn):
+			push_error("[benchmark] route spawn unavailable in subset: " + route_spawn)
+			get_tree().quit(1)
+			return
+	var spawn_cid := chunk_of_spawn(route_spawn)
+	var ok_load: bool = await _wait_until(func() -> bool: return loaded.has(spawn_cid), 7200, "benchmark spawn chunk load")
+	if not ok_load:
+		get_tree().quit(1)
+		return
+	var ok_settle: bool = await _wait_until(func() -> bool: return loading.is_empty(), 7200, "benchmark streaming settle")
+	print("[benchmark] settled ok=", ok_settle, " loaded=", loaded.size())
+	var failures := []
+	if not ok_settle:
+		failures.append("streaming did not settle within timeout")
+	var hover_y := 0.0
+	if benchmark_name == "longview":
+		hover_y = player.global_position.y + 80.0
+		player.global_position.y = hover_y
+		player.velocity = Vector3.ZERO
+		player.set_look_yaw_pitch(0.0, -0.42)
+		player.set_physics_process(false)
+	else:
+		player.set_look_yaw_pitch(0.0, -0.12)
+	if not screenshot_path.is_empty():
+		for i in range(8):
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var serr := img.save_png(screenshot_path)
+		print("[benchmark] screenshot err=", serr, " path=", screenshot_path, " size=", img.get_size())
+		if screenshot_only:
+			print("[benchmark] screenshot-only PASS")
+			get_tree().quit(0 if serr == OK else 1)
+			return
+	benchmark_sampling = true
+	var crossings := 0
+	if benchmark_name == "traversal":
+		player.external_drive = true
+		var last_grid := grid_of_godot_world(player.global_position)
+		var frames := 0
+		var bypass_timer := 0
+		var bypass_count := 0
+		var bypass_dir := Vector3(0.0, 0.0, 1.0)
+		var last_check_pos := player.global_position
+		var check_timer := 0
+		while frames < 12000:
+			check_timer += 1
+			if check_timer >= 45:
+				var moved := Vector2(player.global_position.x - last_check_pos.x,
+						player.global_position.z - last_check_pos.z).length()
+				last_check_pos = player.global_position
+				check_timer = 0
+				if moved < 1.0 and bypass_timer <= 0:
+					bypass_timer = 300
+					bypass_count += 1
+					bypass_dir = Vector3(0.0, 0.0, 1.0) if bypass_count % 2 == 1 else Vector3(0.0, 0.0, -1.0)
+			if bypass_timer > 0:
+				bypass_timer -= 1
+				player.external_velocity = bypass_dir * 10.0
+			else:
+				player.external_velocity = Vector3(16.0, 0.0, 0.0)
+			player.set_look_yaw_pitch(0.0, 0.0)
+			await get_tree().physics_frame
+			frames += 1
+			var g := grid_of_godot_world(player.global_position)
+			if g != last_grid:
+				crossings += abs(g.x - last_grid.x) + abs(g.y - last_grid.y)
+				last_grid = g
+			if crossings >= 2 and frames > 600:
+				break
+		player.external_drive = false
+		player.external_velocity = Vector3.ZERO
+		print("[benchmark] traversal frames=", frames, " crossings=", crossings)
+		if crossings < 2:
+			failures.append("traversal crossed only %d chunk boundaries" % crossings)
+	else:
+		for i in range(300):
+			await get_tree().process_frame
+	benchmark_sampling = false
+	if benchmark_name == "longview":
+		player.set_physics_process(true)
+	var result := {
+		"schema": "rd-benchmark-v1",
+		"benchmark": benchmark_name,
+		"route": route_desc,
+		"spawn": route_spawn,
+		"export_id": str(manifest.get("export_id", "?")),
+		"manifest_chunks": (manifest.get("chunks", []) as Array).size(),
+		"godot_version": str(Engine.get_version_info()),
+		"display_server": DisplayServer.get_name(),
+		"rendering_method": str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "?")),
+		"duration_s": float(Time.get_ticks_msec() - benchmark_started_ms) / 1000.0,
+		"frame_ms": _bench_sorted_stats(benchmark_frames_ms),
+		"traversal_crossings": crossings,
+		"snapshot": _bench_snapshot(),
+		"notes": ("frame_ms = process-frame wall intervals while sampling on this "
+			+ "host. Headless = dummy renderer (CPU/logic only, NOT GPU). "
+			+ "Windowed under llvmpipe/Xvfb = software GL (NOT a phone GPU). "
+			+ "Render monitors are Godot Performance counters for the last "
+			+ "frame and may be 0/unavailable headless."),
+	}
+	var written := _write_benchmark_json(result)
+	print("[benchmark] result frames=", result["frame_ms"])
+	print("[benchmark] wrote ", written)
+	print("[benchmark] DONE failures=", failures)
+	get_tree().quit(0 if failures.is_empty() else 1)
 
 
 func _run_autotest() -> void:
